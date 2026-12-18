@@ -10,7 +10,7 @@ export function FollowUpPage({ onOpenLead }: { onOpenLead: (leadId: number) => v
     totalActive: number;
     items: Lead[];
   } | null>(null);
-  const [tab, setTab] = useState<'all' | 'overdue' | 'pending' | 'done'>('all');
+  const [tab, setTab] = useState<'pending' | 'overdue' | 'done'>('pending');
   const [q, setQ] = useState('');
 
   useEffect(() => {
@@ -71,9 +71,8 @@ export function FollowUpPage({ onOpenLead }: { onOpenLead: (leadId: number) => v
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
-                ['all', `Semua Antrean (${data?.totalActive ?? 0})`],
+                ['pending', `Perlu Follow Up (${data?.pendingCount ?? 0})`],
                 ['overdue', `Overdue (${data?.overdueCount ?? 0})`],
-                ['pending', `Belum Di-Action (${data?.pendingCount ?? 0})`],
                 ['done', `Selesai Hari Ini (${data?.doneCount ?? 0})`],
               ] as const
             ).map(([k, label]) => (

@@ -278,7 +278,13 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                   <select
                     disabled={!canEdit}
                     value={activityResult}
-                    onChange={(e) => setActivityResult(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setActivityResult(val);
+                      const isClosing =
+                        val.toLowerCase().includes('closing') || val.toLowerCase().includes('tidak berminat');
+                      setStatusAfter(isClosing ? 'Closed' : 'Pending');
+                    }}
                     className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] text-[13px]"
                   >
                     <option value="Nasabah Tertarik">[Pending] Nasabah Tertarik</option>
@@ -392,27 +398,27 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[12px] font-medium text-[#374151] mb-1">Status Setelah Follow Up</label>
-                  <select
-                    disabled={!canEdit}
-                    value={statusAfter}
-                    onChange={(e) => setStatusAfter(e.target.value)}
-                    className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] text-[13px]"
-                  >
-                    <option value="Pending">Pending</option>
-                    <option value="Closed">Closed</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[12px] font-medium text-[#374151] mb-1">Next Action Date</label>
+                  <label className="block text-[12px] font-medium text-[#374151] mb-1">
+                    Status Setelah Follow Up (Otomatis dari Result)
+                  </label>
                   <input
-                    type="date"
-                    disabled={!canEdit}
-                    value={nextActionDate}
-                    onChange={(e) => setNextActionDate(e.target.value)}
-                    className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] disabled:bg-[#F9FAFB] text-[13px]"
+                    disabled
+                    value={statusAfter}
+                    className="w-full h-[40px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[13px] font-semibold text-[#111827]"
                   />
                 </div>
+                {statusAfter !== 'Closed' && (
+                  <div>
+                    <label className="block text-[12px] font-medium text-[#374151] mb-1">Next Action Date</label>
+                    <input
+                      type="date"
+                      disabled={!canEdit}
+                      value={nextActionDate}
+                      onChange={(e) => setNextActionDate(e.target.value)}
+                      className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] disabled:bg-[#F9FAFB] text-[13px]"
+                    />
+                  </div>
+                )}
               </div>
 
               <div>

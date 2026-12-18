@@ -19,10 +19,14 @@ export function MyLeadsPage({ mode, downlineNik, onNewLead, onOpenLead, onBackTo
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
 
-  async function load() {
+  async function load(override?: { status?: string; ref?: string; client?: string }) {
     setLoading(true);
     try {
-      const params = { status, ref: refQuery, client: clientQuery };
+      const params = {
+        status: override?.status ?? status,
+        ref: override?.ref ?? refQuery,
+        client: override?.client ?? clientQuery,
+      };
       if (mode === 'downline' && downlineNik) {
         const res = await api.downlineLeads(downlineNik, params);
         setStaff(res.staff);
@@ -90,7 +94,11 @@ export function MyLeadsPage({ mode, downlineNik, onNewLead, onOpenLead, onBackTo
             <label className="block text-[11px] font-medium text-[#6B7280] mb-1">Status</label>
             <select
               value={status}
-              onChange={(e) => setStatus(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setStatus(next);
+                load({ status: next });
+              }}
               className="w-full h-[38px] px-3 rounded-lg border border-[#D1D5DB] bg-white text-[13px] font-medium text-[#111827]"
             >
               <option value="ACTIVE">Active (Open &amp; Pending)</option>
@@ -124,7 +132,7 @@ export function MyLeadsPage({ mode, downlineNik, onNewLead, onOpenLead, onBackTo
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={load}
+              onClick={() => load()}
               className="h-[38px] px-3.5 rounded-lg bg-[#111827] hover:bg-black text-white text-[13px] font-semibold flex items-center gap-1.5"
             >
               <Search className="w-3.5 h-3.5" />
@@ -136,7 +144,7 @@ export function MyLeadsPage({ mode, downlineNik, onNewLead, onOpenLead, onBackTo
                 setStatus('ACTIVE');
                 setRefQuery('');
                 setClientQuery('');
-                setTimeout(load, 0);
+                load({ status: 'ACTIVE', ref: '', client: '' });
               }}
               className="h-[38px] px-3 rounded-lg bg-white border border-[#D1D5DB] hover:bg-gray-50 text-[13px] font-medium text-[#374151]"
             >
@@ -208,8 +216,9 @@ export function MyLeadsPage({ mode, downlineNik, onNewLead, onOpenLead, onBackTo
                       </thead>
                       <tbody className="divide-y divide-[#F3F4F6]">
                         {items.map((l) => {
-                          const overdue = !l.actionedToday && l.dueDate && l.dueDate < todayStr;
-                          const isDetail = l.actionedToday || mode === 'downline';
+                          const isClosed = l.status.toLowerCase() === 'closed';
+                          const overdue = !isClosed && !l.actionedToday && l.dueDate && l.dueDate < todayStr;
+                          const isDetail = isClosed || l.actionedToday || mode === 'downline';
                           return (
                             <tr key={l.leadId} className="hover:bg-[#FAFAFC]">
                               <td className="py-3.5 pl-5 pr-3">
@@ -227,7 +236,9 @@ export function MyLeadsPage({ mode, downlineNik, onNewLead, onOpenLead, onBackTo
                               <td className="py-3.5 px-3">
                                 <span
                                   className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                                    l.actionedToday
+                                    isClosed
+                                      ? 'bg-gray-100 text-gray-700'
+                                      : l.actionedToday
                                       ? 'bg-emerald-50 text-emerald-700'
                                       : overdue
                                       ? 'bg-red-50 text-red-600'
@@ -236,10 +247,16 @@ export function MyLeadsPage({ mode, downlineNik, onNewLead, onOpenLead, onBackTo
                                 >
                                   <span
                                     className={`w-1.5 h-1.5 rounded-full ${
-                                      l.actionedToday ? 'bg-emerald-500' : overdue ? 'bg-red-500' : 'bg-amber-500'
+                                      isClosed
+                                        ? 'bg-gray-500'
+                                        : l.actionedToday
+                                        ? 'bg-emerald-500'
+                                        : overdue
+                                        ? 'bg-red-500'
+                                        : 'bg-amber-500'
                                     }`}
                                   />
-                                  {l.actionedToday ? 'Actioned' : overdue ? 'Overdue' : 'Pending Today'}
+                                  {isClosed ? 'Closed' : l.actionedToday ? 'Actioned' : overdue ? 'Overdue' : 'Pending Today'}
                                 </span>
                                 <div
                                   className={`text-[11px] mt-1 ${

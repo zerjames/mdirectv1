@@ -163,8 +163,17 @@ public class LeadController {
             savedName = photo.getOriginalFilename();
         }
 
-        String finalStatus = (statusAfter != null && !statusAfter.isBlank()) ? statusAfter : "Pending";
-        LocalDate parsedNext = (nextActionDate != null && !nextActionDate.isBlank()) ? LocalDate.parse(nextActionDate) : null;
+        boolean isClosingResult = activityResult != null && (
+                activityResult.toLowerCase().contains("closing") ||
+                activityResult.toLowerCase().contains("tidak berminat") ||
+                activityResult.toLowerCase().contains("closed")
+        );
+        String finalStatus = isClosingResult
+                ? "Closed"
+                : ((statusAfter != null && !statusAfter.isBlank()) ? statusAfter : "Pending");
+        LocalDate parsedNext = (!"Closed".equalsIgnoreCase(finalStatus) && nextActionDate != null && !nextActionDate.isBlank())
+                ? LocalDate.parse(nextActionDate)
+                : null;
 
         LeadActivity act = new LeadActivity();
         act.setLeadId(leadId);
