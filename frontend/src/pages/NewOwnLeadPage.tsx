@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { api } from '../api';
-import { SEGMENTS, PRODUCTS } from '../masterData';
 
 export function NewOwnLeadPage({ onBack, onCreated }: { onBack: () => void; onCreated: () => void }) {
   const [referenceNo, setReferenceNo] = useState('');
@@ -9,10 +8,21 @@ export function NewOwnLeadPage({ onBack, onCreated }: { onBack: () => void; onCr
   const [customerCategory, setCustomerCategory] = useState('Individu');
   const [segment, setSegment] = useState('PENDIDIKAN');
   const [product, setProduct] = useState('FUNDING');
+  const [segments, setSegments] = useState<string[]>([]);
+  const [products, setProducts] = useState<string[]>([]);
   const [amount, setAmount] = useState('');
   const [remarks, setRemarks] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.master().then((m) => {
+      setSegments(m.segments);
+      setProducts(m.products);
+      if (m.segments.length && !m.segments.includes(segment)) setSegment(m.segments[0]);
+      if (m.products.length && !m.products.includes(product)) setProduct(m.products[0]);
+    });
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -122,7 +132,7 @@ export function NewOwnLeadPage({ onBack, onCreated }: { onBack: () => void; onCr
                 onChange={(e) => setSegment(e.target.value)}
                 className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white text-[13px]"
               >
-                {SEGMENTS.map((s) => (
+                {segments.map((s) => (
                   <option key={s} value={s}>
                     {s}
                   </option>
@@ -136,7 +146,7 @@ export function NewOwnLeadPage({ onBack, onCreated }: { onBack: () => void; onCr
                 onChange={(e) => setProduct(e.target.value)}
                 className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white text-[13px]"
               >
-                {PRODUCTS.map((p) => (
+                {products.map((p) => (
                   <option key={p} value={p}>
                     {p}
                   </option>

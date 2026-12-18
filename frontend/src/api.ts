@@ -69,6 +69,14 @@ export interface TeamMember {
   closedCount: number;
 }
 
+export interface MasterData {
+  activities: { activityId: number; name: string; requiresGeotag: boolean }[];
+  activityResults: { activityResultId: number; name: string; status: 'Open' | 'Pending' | 'Closed' }[];
+  segments: string[];
+  products: string[];
+  settings: Record<string, string>;
+}
+
 const TOKEN_KEY = 'mdirect_jwt';
 
 export function getToken() {
@@ -104,6 +112,7 @@ export const api = {
       body: JSON.stringify({ nik, password }),
     }),
   me: () => req<User>('/api/v1/auth/me'),
+  master: () => req<MasterData>('/api/v1/master'),
   myLeads: (params?: { status?: string; ref?: string; client?: string }) => {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);

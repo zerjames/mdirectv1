@@ -12,14 +12,20 @@ import {
   RefreshCw,
   ExternalLink,
 } from 'lucide-react';
-import { api, Lead, LeadActivity, LeadComment, formatDateID, formatDateTimeID, formatIDR } from '../api';
-import { ACTIVITIES, ACTIVITY_RESULTS } from '../masterData';
+import { api, Lead, LeadActivity, LeadComment, MasterData, formatDateID, formatDateTimeID, formatIDR } from '../api';
 
 export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () => void }) {
   const [lead, setLead] = useState<Lead | null>(null);
   const [canEdit, setCanEdit] = useState(false);
   const [activities, setActivities] = useState<LeadActivity[]>([]);
   const [comments, setComments] = useState<LeadComment[]>([]);
+  const [master, setMaster] = useState<MasterData>({
+    activities: [],
+    activityResults: [],
+    segments: [],
+    products: [],
+    settings: {},
+  });
 
   // Follow Up Form
   const [activityType, setActivityType] = useState('');
@@ -114,9 +120,10 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
 
   useEffect(() => {
     load();
+    api.master().then(setMaster).catch(() => {});
   }, [leadId]);
 
-  const selectedActivity = ACTIVITIES.find((a) => a.name === activityType);
+  const selectedActivity = master.activities.find((a) => a.name === activityType);
   const isFaceToFace = !!selectedActivity?.requiresGeotag;
 
   useEffect(() => {
@@ -274,7 +281,7 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                     className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] text-[13px]"
                   >
                     <option value="">-- Please select activity --</option>
-                    {ACTIVITIES.map((a) => (
+                    {master.activities.map((a) => (
                       <option key={a.name} value={a.name}>
                         {a.name}
                       </option>
@@ -290,14 +297,14 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                     onChange={(e) => {
                       const val = e.target.value;
                       setActivityResult(val);
-                      const found = ACTIVITY_RESULTS.find((r) => r.name === val);
+                      const found = master.activityResults.find((r) => r.name === val);
                       if (found) setStatusAfter(found.status);
                     }}
                     required
                     className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] text-[13px]"
                   >
                     <option value="">-- Please select activity result --</option>
-                    {ACTIVITY_RESULTS.map((r) => (
+                    {master.activityResults.map((r) => (
                       <option key={r.name} value={r.name}>
                         {r.name} - [ {r.status.toUpperCase()} ]
                       </option>
