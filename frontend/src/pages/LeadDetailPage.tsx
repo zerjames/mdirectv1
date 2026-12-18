@@ -56,18 +56,33 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
         setVisitLng(lng);
         try {
           const resp = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`,
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&namedetails=1`,
             { headers: { 'Accept-Language': 'id' } }
           );
           if (resp.ok) {
             const data = await resp.json();
             const addr = data.address || {};
-            const parts = [
-              addr.road || addr.building || addr.amenity,
-              addr.suburb || addr.village || addr.neighbourhood,
-              addr.city_district || addr.city || addr.town || addr.county,
-            ].filter(Boolean);
-            setVisitLocation(parts.length > 0 ? parts.join(', ') : data.display_name || 'Lokasi Visit Terverifikasi');
+            const poiName =
+              data.name ||
+              addr.building ||
+              addr.office ||
+              addr.amenity ||
+              addr.commercial ||
+              addr.shop ||
+              addr.tourism ||
+              addr.leisure ||
+              '';
+            const road = addr.road || addr.pedestrian || '';
+            const area = addr.suburb || addr.village || addr.neighbourhood || '';
+            const district = addr.city_district || '';
+            const city = addr.city || addr.town || addr.county || '';
+            const rawParts = [poiName, road, area, district, city].filter(Boolean);
+            const uniqueParts = rawParts.filter(
+              (v, i, arr) => arr.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === i
+            );
+            setVisitLocation(
+              uniqueParts.length > 0 ? uniqueParts.join(', ') : data.display_name || 'Lokasi Visit Terverifikasi'
+            );
           } else {
             setVisitLocation('Lokasi Visit Terverifikasi (GPS)');
           }
