@@ -138,6 +138,8 @@ public class LeadController {
             @RequestParam(required = false) String nextActionDate,
             @RequestParam(required = false) String remarks,
             @RequestParam(required = false) String visitLocation,
+            @RequestParam(required = false) Double visitLat,
+            @RequestParam(required = false) Double visitLng,
             @RequestParam(required = false) MultipartFile photo
     ) throws Exception {
         Lead lead = leadRepo.findById(leadId).orElse(null);
@@ -177,6 +179,12 @@ public class LeadController {
         if (visitLocation != null && !visitLocation.isBlank()) {
             act.setVisitLocation(visitLocation.trim());
             lead.setLastVisitLocation(visitLocation.trim());
+        }
+        if (visitLat != null && visitLng != null) {
+            act.setVisitLat(visitLat);
+            act.setVisitLng(visitLng);
+            lead.setLastVisitLat(visitLat);
+            lead.setLastVisitLng(visitLng);
         }
         act.setCreatedAt(LocalDateTime.now());
         activityRepo.save(act);

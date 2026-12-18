@@ -58,6 +58,8 @@ public class DataSeeder implements CommandLineRunner {
         l1.setOwnerNik(rm.getNik());
         l1.setActionedToday(true);
         l1.setLastVisitLocation("Jl. Prof. Dr. Satrio, Setiabudi, Jakarta Selatan");
+        l1.setLastVisitLat(-6.2249675);
+        l1.setLastVisitLng(106.8308203);
         l1.setLastActivitySummary("Visit — Nasabah Tertarik");
         l1.setCreatedAt(LocalDateTime.now().minusDays(4));
         l1 = leadRepo.save(l1);
@@ -111,6 +113,8 @@ public class DataSeeder implements CommandLineRunner {
         l3.setOwnerNik(rm.getNik());
         l3.setActionedToday(true);
         l3.setLastVisitLocation("Jl. Kemang Raya No. 45, Jakarta Selatan");
+        l3.setLastVisitLat(-6.2607);
+        l3.setLastVisitLng(106.8135);
         l3.setLastActivitySummary("Visit — Prospek Positif");
         l3.setCreatedAt(LocalDateTime.now().minusDays(2));
         l3 = leadRepo.save(l3);

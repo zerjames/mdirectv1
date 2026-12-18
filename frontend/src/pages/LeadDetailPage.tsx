@@ -9,6 +9,8 @@ import {
   MessageSquare,
   Send,
   Image as ImageIcon,
+  RefreshCw,
+  ExternalLink,
 } from 'lucide-react';
 import { api, Lead, LeadActivity, LeadComment, formatDateID, formatDateTimeID, formatIDR } from '../api';
 
@@ -27,11 +29,64 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
     d.setDate(d.getDate() + 3);
     return d.toISOString().slice(0, 10);
   });
-  const [visitLocation, setVisitLocation] = useState('Jl. Prof. Dr. Satrio, Setiabudi, Jakarta Selatan');
+  const [visitLocation, setVisitLocation] = useState('');
+  const [visitLat, setVisitLat] = useState<number | null>(null);
+  const [visitLng, setVisitLng] = useState<number | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<'idle' | 'loading' | 'locked' | 'error'>('idle');
+  const [gpsError, setGpsError] = useState('');
   const [photo, setPhoto] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [remarks, setRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [commentText, setCommentText] = useState('');
+
+  async function detectGps() {
+    if (!navigator.geolocation) {
+      setGpsStatus('error');
+      setGpsError('Browser tidak mendukung GPS. Isi alamat lokasi secara manual.');
+      return;
+    }
+    setGpsStatus('loading');
+    setGpsError('');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        setVisitLat(lat);
+        setVisitLng(lng);
+        try {
+          const resp = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`,
+            { headers: { 'Accept-Language': 'id' } }
+          );
+          if (resp.ok) {
+            const data = await resp.json();
+            const addr = data.address || {};
+            const parts = [
+              addr.road || addr.building || addr.amenity,
+              addr.suburb || addr.village || addr.neighbourhood,
+              addr.city_district || addr.city || addr.town || addr.county,
+            ].filter(Boolean);
+            setVisitLocation(parts.length > 0 ? parts.join(', ') : data.display_name || 'Lokasi Visit Terverifikasi');
+          } else {
+            setVisitLocation('Lokasi Visit Terverifikasi (GPS)');
+          }
+        } catch {
+          setVisitLocation('Lokasi Visit Terverifikasi (GPS)');
+        }
+        setGpsStatus('locked');
+      },
+      (err) => {
+        setGpsStatus('error');
+        setGpsError(
+          err.code === 1
+            ? 'Izin lokasi ditolak browser. Aktifkan izin lokasi di browser lalu klik Refresh GPS.'
+            : 'Gagal mendeteksi GPS otomatis. Pastikan GPS aktif atau isi lokasi manual.'
+        );
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+    );
+  }
 
   async function load() {
     const res = await api.leadDetail(leadId);
@@ -39,7 +94,6 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
     setCanEdit(res.canEdit);
     setActivities(res.activities);
     setComments(res.comments);
-    if (res.lead.lastVisitLocation) setVisitLocation(res.lead.lastVisitLocation);
   }
 
   useEffect(() => {
@@ -48,8 +102,18 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
 
   const isFaceToFace = activityType === 'Visit' || activityType === 'Event';
 
+  useEffect(() => {
+    if (canEdit && isFaceToFace && gpsStatus === 'idle') {
+      detectGps();
+    }
+  }, [canEdit, isFaceToFace]);
+
   async function handleFollowUp(e: React.FormEvent) {
     e.preventDefault();
+    if (isFaceToFace && !visitLocation.trim()) {
+      alert('Lokasi visit wajib terdeteksi atau diisi untuk aktivitas tatap muka.');
+      return;
+    }
     setSubmitting(true);
     try {
       const fd = new FormData();
@@ -59,10 +123,15 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
       if (nextActionDate) fd.append('nextActionDate', nextActionDate);
       fd.append('remarks', remarks);
       if (isFaceToFace && visitLocation) fd.append('visitLocation', visitLocation);
+      if (isFaceToFace && visitLat !== null && visitLng !== null) {
+        fd.append('visitLat', String(visitLat));
+        fd.append('visitLng', String(visitLng));
+      }
       if (isFaceToFace && photo) fd.append('photo', photo);
       await api.submitFollowUp(leadId, fd);
       setRemarks('');
       setPhoto(null);
+      setPhotoPreviewUrl(null);
       await load();
       alert('Follow up berhasil disimpan!');
     } catch (err: any) {
@@ -207,18 +276,60 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
 
               {canEdit && isFaceToFace && (
                 <div className="p-4 rounded-[10px] bg-[#FAFAFC] border border-[#E5E7EB] space-y-3">
-                  <div className="flex items-center gap-2 text-[12px] font-semibold text-[#111827]">
-                    <MapPin className="w-4 h-4 text-[#5B2C91]" />
-                    Bukti Visit · Upload Foto &amp; Lokasi
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[12px] font-semibold text-[#111827]">
+                      <MapPin className="w-4 h-4 text-[#5B2C91]" />
+                      Bukti Visit · Upload Foto &amp; Geotag
+                    </div>
+                    <button
+                      type="button"
+                      onClick={detectGps}
+                      disabled={gpsStatus === 'loading'}
+                      className="h-[28px] px-2.5 rounded-md bg-white border border-[#D1D5DB] hover:bg-gray-50 text-[11px] font-medium text-[#374151] inline-flex items-center gap-1.5"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${gpsStatus === 'loading' ? 'animate-spin' : ''}`} />
+                      {gpsStatus === 'loading' ? 'Mendeteksi...' : 'Refresh GPS'}
+                    </button>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#6B7280] mb-1">Lokasi Kunjungan</label>
+                  {/* Geotagging Status Card (clean location name only, no raw coordinates) */}
+                  <div className="p-3 rounded-lg bg-white border border-[#E5E7EB] space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-[12px] font-semibold text-[#111827]">
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            gpsStatus === 'locked'
+                              ? 'bg-emerald-500'
+                              : gpsStatus === 'loading'
+                              ? 'bg-amber-500 animate-pulse'
+                              : 'bg-gray-400'
+                          }`}
+                        />
+                        {gpsStatus === 'locked'
+                          ? 'Lokasi Visit Terkunci'
+                          : gpsStatus === 'loading'
+                          ? 'Mendeteksi lokasi GPS Anda...'
+                          : 'Lokasi Belum Terdeteksi Otomatis'}
+                      </div>
+                      {visitLat !== null && visitLng !== null && (
+                        <a
+                          href={`https://www.google.com/maps?q=${visitLat},${visitLng}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[11px] font-medium text-[#5B2C91] hover:underline inline-flex items-center gap-1"
+                        >
+                          Google Maps <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+
+                    {gpsError && <div className="text-[11px] text-amber-700">{gpsError}</div>}
+
                     <input
                       value={visitLocation}
                       onChange={(e) => setVisitLocation(e.target.value)}
-                      placeholder="Contoh: Jl. Prof. Dr. Satrio, Setiabudi, Jakarta Selatan"
-                      className="w-full h-[38px] px-3 rounded-lg bg-white border border-[#D1D5DB] text-[12px]"
+                      placeholder="Alamat lokasi otomatis terisi dari GPS (atau ketik manual)..."
+                      className="w-full h-[34px] px-2.5 rounded-md bg-[#F9FAFB] border border-[#E5E7EB] focus:bg-white focus:border-[#5B2C91] focus:outline-none text-[12px] text-[#374151]"
                     />
                   </div>
 
@@ -230,7 +341,11 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                         type="file"
                         accept="image/*"
                         className="hidden"
-                        onChange={(e) => setPhoto(e.target.files?.[0] || null)}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0] || null;
+                          setPhoto(f);
+                          setPhotoPreviewUrl(f ? URL.createObjectURL(f) : null);
+                        }}
                       />
                     </label>
                     <span className="text-[11px] text-[#6B7280]">JPG / PNG maks. 5 MB · Tanpa watermark web</span>
@@ -238,9 +353,17 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
 
                   {photo && (
                     <div className="p-2.5 rounded-lg bg-white border border-[#E5E7EB] flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-[#FAF8FD] border border-[#E9D5FF] flex items-center justify-center">
-                        <ImageIcon className="w-4 h-4 text-[#5B2C91]" />
-                      </div>
+                      {photoPreviewUrl ? (
+                        <img
+                          src={photoPreviewUrl}
+                          alt="Preview bukti visit"
+                          className="w-12 h-12 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-lg bg-[#FAF8FD] border border-[#E9D5FF] flex items-center justify-center">
+                          <ImageIcon className="w-4 h-4 text-[#5B2C91]" />
+                        </div>
+                      )}
                       <div className="min-w-0">
                         <div className="text-[12px] font-semibold text-[#111827] truncate">{photo.name}</div>
                         <div className="text-[11px] text-[#6B7280]">
@@ -365,7 +488,19 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                     {a.visitLocation && (
                       <div className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-[#5B2C91]">
                         <MapPin className="w-3.5 h-3.5 shrink-0" />
-                        <span>{a.visitLocation}</span>
+                        {a.visitLat && a.visitLng ? (
+                          <a
+                            href={`https://www.google.com/maps?q=${a.visitLat},${a.visitLng}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="hover:underline inline-flex items-center gap-1"
+                          >
+                            <span>{a.visitLocation}</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        ) : (
+                          <span>{a.visitLocation}</span>
+                        )}
                       </div>
                     )}
                   </div>

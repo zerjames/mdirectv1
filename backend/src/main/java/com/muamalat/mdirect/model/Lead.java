@@ -58,6 +58,12 @@ public class Lead {
     @Column(name = "last_visit_location", length = 255)
     private String lastVisitLocation;
 
+    @Column(name = "last_visit_lat")
+    private Double lastVisitLat;
+
+    @Column(name = "last_visit_lng")
+    private Double lastVisitLng;
+
     @Column(name = "last_activity_summary", length = 255)
     private String lastActivitySummary;
 
@@ -94,6 +100,10 @@ public class Lead {
     public void setActionedToday(boolean actionedToday) { this.actionedToday = actionedToday; }
     public String getLastVisitLocation() { return lastVisitLocation; }
     public void setLastVisitLocation(String lastVisitLocation) { this.lastVisitLocation = lastVisitLocation; }
+    public Double getLastVisitLat() { return lastVisitLat; }
+    public void setLastVisitLat(Double lastVisitLat) { this.lastVisitLat = lastVisitLat; }
+    public Double getLastVisitLng() { return lastVisitLng; }
+    public void setLastVisitLng(Double lastVisitLng) { this.lastVisitLng = lastVisitLng; }
     public String getLastActivitySummary() { return lastActivitySummary; }
     public void setLastActivitySummary(String lastActivitySummary) { this.lastActivitySummary = lastActivitySummary; }
     public LocalDateTime getCreatedAt() { return createdAt; }

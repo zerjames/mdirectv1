@@ -25,6 +25,8 @@ export interface Lead {
   ownerNik: string;
   actionedToday: boolean;
   lastVisitLocation?: string | null;
+  lastVisitLat?: number | null;
+  lastVisitLng?: number | null;
   lastActivitySummary?: string | null;
   createdAt: string;
 }
@@ -41,6 +43,8 @@ export interface LeadActivity {
   visitPhotoPath?: string | null;
   visitPhotoName?: string | null;
   visitLocation?: string | null;
+  visitLat?: number | null;
+  visitLng?: number | null;
   createdAt: string;
 }
 

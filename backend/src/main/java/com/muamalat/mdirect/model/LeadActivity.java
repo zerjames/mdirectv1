@@ -44,6 +44,12 @@ public class LeadActivity {
     @Column(name = "visit_location", length = 255)
     private String visitLocation;
 
+    @Column(name = "visit_lat")
+    private Double visitLat;
+
+    @Column(name = "visit_lng")
+    private Double visitLng;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -69,6 +75,10 @@ public class LeadActivity {
     public void setVisitPhotoName(String visitPhotoName) { this.visitPhotoName = visitPhotoName; }
     public String getVisitLocation() { return visitLocation; }
     public void setVisitLocation(String visitLocation) { this.visitLocation = visitLocation; }
+    public Double getVisitLat() { return visitLat; }
+    public void setVisitLat(Double visitLat) { this.visitLat = visitLat; }
+    public Double getVisitLng() { return visitLng; }
+    public void setVisitLng(Double visitLng) { this.visitLng = visitLng; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }
