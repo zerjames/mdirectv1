@@ -33,7 +33,7 @@ export function Layout({
   subtitle,
   onNavigate,
   onLogout,
-  leadCount = 4,
+  leadCount = 0,
   children,
 }: LayoutProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -69,7 +69,7 @@ export function Layout({
         <span className={isActive ? 'text-white' : 'text-[#B8A8D8]'}>{icon}</span>
         <span>{label}</span>
       </span>
-      {badge !== undefined && (
+      {badge !== undefined && badge > 0 && (
         <span
           className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
             isActive ? 'bg-white/15 text-white' : 'bg-white/10 text-[#E9D5FF]'

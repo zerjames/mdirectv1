@@ -15,6 +15,14 @@ export default function App() {
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
   const [returnPage, setReturnPage] = useState<NavKey>('my-leads');
   const [selectedDownlineNik, setSelectedDownlineNik] = useState<string>('');
+  const [myLeadCount, setMyLeadCount] = useState<number>(0);
+
+  const refreshMyLeadCount = () => {
+    api
+      .myLeads({ status: 'ACTIVE' })
+      .then((list) => setMyLeadCount(list.length))
+      .catch(() => setMyLeadCount(0));
+  };
 
   useEffect(() => {
     if (!getToken()) {
@@ -26,6 +34,7 @@ export default function App() {
       .then((u) => {
         setUser(u);
         setPage(u.role === 'SPV' ? 'monitoring-team' : 'my-leads');
+        refreshMyLeadCount();
       })
       .catch(() => setToken(null))
       .finally(() => setChecking(false));
@@ -45,6 +54,7 @@ export default function App() {
         onSuccess={(u) => {
           setUser(u);
           setPage(u.role === 'SPV' ? 'monitoring-team' : 'my-leads');
+          refreshMyLeadCount();
         }}
       />
     );
@@ -83,10 +93,15 @@ export default function App() {
       activeNav={page}
       title={headerMeta[page].title}
       subtitle={headerMeta[page].subtitle}
-      onNavigate={(k) => setPage(k)}
+      leadCount={myLeadCount}
+      onNavigate={(k) => {
+        setPage(k);
+        refreshMyLeadCount();
+      }}
       onLogout={() => {
         setToken(null);
         setUser(null);
+        setMyLeadCount(0);
       }}
     >
       {page === 'my-leads' && (
@@ -112,7 +127,13 @@ export default function App() {
       )}
 
       {page === 'new-lead' && (
-        <NewOwnLeadPage onBack={() => setPage('my-leads')} onCreated={() => setPage('my-leads')} />
+        <NewOwnLeadPage
+          onBack={() => setPage('my-leads')}
+          onCreated={() => {
+            refreshMyLeadCount();
+            setPage('my-leads');
+          }}
+        />
       )}
 
       {page === 'lead-detail' && selectedLeadId !== null && (
