@@ -13,6 +13,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api, Lead, LeadActivity, LeadComment, formatDateID, formatDateTimeID, formatIDR } from '../api';
+import { ACTIVITIES, ACTIVITY_RESULTS } from '../masterData';
 
 export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () => void }) {
   const [lead, setLead] = useState<Lead | null>(null);
@@ -21,9 +22,9 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
   const [comments, setComments] = useState<LeadComment[]>([]);
 
   // Follow Up Form
-  const [activityType, setActivityType] = useState('Visit');
-  const [activityResult, setActivityResult] = useState('Nasabah Tertarik');
-  const [statusAfter, setStatusAfter] = useState('Pending');
+  const [activityType, setActivityType] = useState('');
+  const [activityResult, setActivityResult] = useState('');
+  const [statusAfter, setStatusAfter] = useState<'Open' | 'Pending' | 'Closed'>('Pending');
   const [nextActionDate, setNextActionDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 3);
@@ -115,7 +116,8 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
     load();
   }, [leadId]);
 
-  const isFaceToFace = activityType === 'Visit' || activityType === 'Event';
+  const selectedActivity = ACTIVITIES.find((a) => a.name === activityType);
+  const isFaceToFace = !!selectedActivity?.requiresGeotag;
 
   useEffect(() => {
     if (canEdit && isFaceToFace && gpsStatus === 'idle') {
@@ -125,6 +127,10 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
 
   async function handleFollowUp(e: React.FormEvent) {
     e.preventDefault();
+    if (!activityType || !activityResult) {
+      alert('Silakan pilih Activity dan Activity Result terlebih dahulu.');
+      return;
+    }
     if (isFaceToFace && !visitLocation.trim()) {
       alert('Lokasi visit wajib terdeteksi atau diisi untuk aktivitas tatap muka.');
       return;
@@ -264,12 +270,15 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                     disabled={!canEdit}
                     value={activityType}
                     onChange={(e) => setActivityType(e.target.value)}
+                    required
                     className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] text-[13px]"
                   >
-                    <option value="Visit">Visit (Tatap Muka · Foto &amp; Lokasi)</option>
-                    <option value="Event">Event (Tatap Muka · Foto &amp; Lokasi)</option>
-                    <option value="Call">Call</option>
-                    <option value="WhatsApp">WhatsApp / Chat</option>
+                    <option value="">-- Please select activity --</option>
+                    {ACTIVITIES.map((a) => (
+                      <option key={a.name} value={a.name}>
+                        {a.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -281,16 +290,18 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                     onChange={(e) => {
                       const val = e.target.value;
                       setActivityResult(val);
-                      const isClosing =
-                        val.toLowerCase().includes('closing') || val.toLowerCase().includes('tidak berminat');
-                      setStatusAfter(isClosing ? 'Closed' : 'Pending');
+                      const found = ACTIVITY_RESULTS.find((r) => r.name === val);
+                      if (found) setStatusAfter(found.status);
                     }}
+                    required
                     className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] text-[13px]"
                   >
-                    <option value="Nasabah Tertarik">[Pending] Nasabah Tertarik</option>
-                    <option value="Nasabah harus di Visit">[Pending] Nasabah harus di Visit</option>
-                    <option value="Akad Pembiayaan / Closing">[Closed] Akad Pembiayaan / Closing</option>
-                    <option value="Nasabah Tidak Berminat">[Closed] Nasabah Tidak Berminat</option>
+                    <option value="">-- Please select activity result --</option>
+                    {ACTIVITY_RESULTS.map((r) => (
+                      <option key={r.name} value={r.name}>
+                        {r.name} - [ {r.status.toUpperCase()} ]
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -398,27 +409,27 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[12px] font-medium text-[#374151] mb-1">
-                    Status Setelah Follow Up (Otomatis dari Result)
-                  </label>
-                  <input
-                    disabled
+                  <label className="block text-[12px] font-medium text-[#374151] mb-1">Status Setelah Follow Up</label>
+                  <select
+                    disabled={!canEdit}
                     value={statusAfter}
-                    className="w-full h-[40px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[13px] font-semibold text-[#111827]"
+                    onChange={(e) => setStatusAfter(e.target.value)}
+                    className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] text-[13px]"
+                  >
+                    <option value="Pending">Pending</option>
+                    <option value="Closed">Closed</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[12px] font-medium text-[#374151] mb-1">Next Action Date</label>
+                  <input
+                    type="date"
+                    disabled={!canEdit}
+                    value={nextActionDate}
+                    onChange={(e) => setNextActionDate(e.target.value)}
+                    className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] disabled:bg-[#F9FAFB] text-[13px]"
                   />
                 </div>
-                {statusAfter !== 'Closed' && (
-                  <div>
-                    <label className="block text-[12px] font-medium text-[#374151] mb-1">Next Action Date</label>
-                    <input
-                      type="date"
-                      disabled={!canEdit}
-                      value={nextActionDate}
-                      onChange={(e) => setNextActionDate(e.target.value)}
-                      className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] disabled:bg-[#F9FAFB] text-[13px]"
-                    />
-                  </div>
-                )}
               </div>
 
               <div>

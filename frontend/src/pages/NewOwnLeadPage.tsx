@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { api } from '../api';
+import { SEGMENTS, PRODUCTS } from '../masterData';
 
 export function NewOwnLeadPage({ onBack, onCreated }: { onBack: () => void; onCreated: () => void }) {
   const [referenceNo, setReferenceNo] = useState('');
@@ -121,11 +122,11 @@ export function NewOwnLeadPage({ onBack, onCreated }: { onBack: () => void; onCr
                 onChange={(e) => setSegment(e.target.value)}
                 className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white text-[13px]"
               >
-                <option value="LEADS HO">LEADS HO</option>
-                <option value="PENDIDIKAN">PENDIDIKAN</option>
-                <option value="PAYROLL (PERUSAHAAN)">PAYROLL (PERUSAHAAN)</option>
-                <option value="KESEHATAN">KESEHATAN</option>
-                <option value="UMKM / KOMERSIAL">UMKM / KOMERSIAL</option>
+                {SEGMENTS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -135,10 +136,11 @@ export function NewOwnLeadPage({ onBack, onCreated }: { onBack: () => void; onCr
                 onChange={(e) => setProduct(e.target.value)}
                 className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white text-[13px]"
               >
-                <option value="FUNDING">FUNDING</option>
-                <option value="CONSUMER">CONSUMER</option>
-                <option value="BANCASSURANCE">BANCASSURANCE</option>
-                <option value="HAJI & UMROH">HAJI &amp; UMROH</option>
+                {PRODUCTS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
               </select>
             </div>
           </div>

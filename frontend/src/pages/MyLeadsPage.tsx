@@ -263,7 +263,8 @@ export function MyLeadsPage({ mode, downlineNik, onNewLead, onOpenLead, onBackTo
                                     overdue ? 'text-red-600 font-semibold' : 'text-[#6B7280]'
                                   }`}
                                 >
-                                  Due: {formatDateID(l.dueDate)}
+                                  {!isClosed && <span className="font-medium text-[#374151]">{l.status}</span>}
+                                  {!isClosed && ' · '}Due: {formatDateID(l.dueDate)}
                                 </div>
                               </td>
                               <td className="py-3.5 px-3">
@@ -284,7 +285,6 @@ export function MyLeadsPage({ mode, downlineNik, onNewLead, onOpenLead, onBackTo
                               </td>
                               <td className="py-3.5 px-3 text-right">
                                 <div className="text-[13px] font-bold text-[#111827]">{formatIDR(l.amount)}</div>
-                                <div className="text-[11px] text-[#6B7280]">{l.status}</div>
                               </td>
                               <td className="py-3.5 pl-3 pr-5 text-right">
                                 <button
