@@ -1,0 +1,21 @@
+# Environment secrets
+.env
+
+# Java / Maven
+backend/target/
+backend/uploads/
+*.jar
+*.war
+*.log
+
+# Node / React / Vite
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

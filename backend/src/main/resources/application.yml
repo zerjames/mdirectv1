@@ -1,0 +1,29 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: mdirect-ddnm
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/mdirect_ddnm}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: Asia/Jakarta
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 8MB
+
+app:
+  jwt:
+    secret: ${APP_JWT_SECRET:BankMuamalatMDirectDDNMSecretKey2026ForHS256SigningMin32Bytes!}
+    expiration-ms: 43200000
+  upload-dir: ${APP_UPLOAD_DIR:./uploads}
+
