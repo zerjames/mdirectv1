@@ -18,6 +18,7 @@ Default host `127.0.0.1`, port `5434`, database `mdirectv1`, user `mdirect`. Pas
 
 ## Artefak dan pengujian
 
+- [Dokumentasi database](database/database.md): struktur 36 tabel, relasi, monitoring pusat/supervisor, penyimpanan object storage key, dan cara verifikasi.
 - [ERD lengkap SVG](docs/database/00-complete.svg) dan [kode Mermaid](docs/database/00-complete.mmd)
 - [Diagram domain, ringkasan field dan kamus data](docs/database/README.md)
 - [Track pertanyaan–jawaban](docs/database/DECISIONS.md)
