@@ -1,5 +1,7 @@
 # Environment secrets
 .env
+database/node_modules/
+__pycache__/
 
 # Java / Maven
 backend/target/

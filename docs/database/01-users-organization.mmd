@@ -1,0 +1,98 @@
+erDiagram
+    direction LR
+    %% PostgreSQL: model.json. Aturan komposit/temporal dijelaskan pada kamus data.
+    organization_units {
+        uuid id PK "required"
+        uuid parent_unit_id FK "nullable"
+        varchar(80) code UK "required"
+        varchar(200) name "required"
+        text address "nullable"
+        varchar(200) region "nullable"
+        boolean is_active "required"
+        timestamptz created_at "required"
+        timestamptz updated_at "required"
+    }
+    positions {
+        uuid id PK "required"
+        uuid organization_unit_id FK "required"
+        uuid reports_to_position_id FK "nullable"
+        varchar(80) code UK "required"
+        varchar(200) name "required"
+        boolean is_active "required"
+        timestamptz created_at "required"
+        timestamptz updated_at "required"
+    }
+    roles {
+        uuid id PK "required"
+        varchar(80) code UK "required"
+        varchar(200) name "required"
+        boolean is_active "required"
+        timestamptz created_at "required"
+        timestamptz updated_at "required"
+    }
+    users {
+        uuid id PK "required"
+        varchar(120) username UK "required"
+        varchar(100) sales_account UK "required"
+        varchar(200) full_name "required"
+        text password_hash "required"
+        text avatar_object_key "nullable"
+        boolean is_active "required"
+        timestamptz created_at "required"
+        timestamptz updated_at "required"
+    }
+    user_assignments {
+        uuid id PK "required"
+        uuid user_id FK "required"
+        uuid position_id FK "required"
+        boolean is_primary "required"
+        timestamptz valid_from "required"
+        timestamptz valid_until "nullable"
+        timestamptz created_at "required"
+        timestamptz updated_at "required"
+    }
+    user_roles {
+        uuid user_id PK,FK "required"
+        uuid role_id PK,FK "required"
+    }
+    user_monitoring_scopes {
+        uuid user_id PK,FK "required"
+        uuid organization_unit_id PK,FK "required"
+    }
+    logins {
+        uuid id PK "required"
+        uuid user_id FK "required"
+        text session_token_hash UK "required"
+        timestamptz logged_in_at "required"
+        timestamptz expires_at "required"
+        timestamptz last_seen_at "required"
+        timestamptz logged_out_at "nullable"
+        timestamptz revoked_at "nullable"
+        timestamptz created_at "required"
+        timestamptz updated_at "required"
+    }
+    targets {
+        uuid id PK "required"
+        varchar(200) name "required"
+        numeric(20_2) target_value "required"
+        text description "nullable"
+        boolean is_active "required"
+        timestamptz created_at "required"
+        timestamptz updated_at "required"
+    }
+    user_targets {
+        uuid user_id PK,FK "required"
+        uuid target_id PK,FK "required"
+    }
+    organization_units |o--o{ organization_units : "parent_unit_id"
+    organization_units ||--o{ positions : "organization_unit_id"
+    positions |o--o{ positions : "reports_to_position_id"
+    users ||--o{ user_assignments : "user_id"
+    positions ||--o{ user_assignments : "position_id"
+    users ||--o{ user_roles : "user_id"
+    roles ||--o{ user_roles : "role_id"
+    users ||--o{ user_monitoring_scopes : "user_id"
+    organization_units ||--o{ user_monitoring_scopes : "organization_unit_id"
+    users ||--o{ logins : "user_id"
+    users ||--o{ user_targets : "user_id"
+    targets ||--o{ user_targets : "target_id"

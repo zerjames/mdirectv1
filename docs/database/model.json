@@ -1,0 +1,2279 @@
+{
+  "database": "PostgreSQL",
+  "version": 3,
+  "revised": "2026-12-21",
+  "status": "implemented-local-schema",
+  "tables": {
+    "organization_units": {
+      "name": "organization_units",
+      "domain": "identity",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "parent_unit_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "organization_units.id"
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "address",
+          "type": "text",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "region",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Satu pohon organisasi dengan kantor pusat sebagai root. Address dan region langsung di unit; region adalah keterangan wilayah, bukan sumber rantai supervisor. Beberapa pengguna pusat dapat memonitor root yang sama. Larang siklus dan lebih dari satu root aktif melalui constraint/trigger.",
+      "bridge": false
+    },
+    "positions": {
+      "name": "positions",
+      "domain": "identity",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "organization_unit_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "organization_units.id"
+        },
+        {
+          "name": "reports_to_position_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "positions.id"
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Satu baris adalah kursi jabatan pada unit, misalnya KC-BDG. Nama boleh sama antarunit. Supervisor diperoleh dari pengisi aktif kursi atasannya; role aplikasi tidak menentukan atasan. Larang siklus posisi.",
+      "bridge": false
+    },
+    "roles": {
+      "name": "roles",
+      "domain": "identity",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Fungsi aplikasi; berbeda dari kursi jabatan. Pengguna dapat memiliki beberapa role. Modul permission tidak dimasukkan dalam revisi ini.",
+      "bridge": false
+    },
+    "users": {
+      "name": "users",
+      "domain": "identity",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "username",
+          "type": "varchar(120)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "sales_account",
+          "type": "varchar(100)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "full_name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "password_hash",
+          "type": "text",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "avatar_object_key",
+          "type": "text",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Tidak ada position_id atau supervisor_user_id di users. Jabatan dan unit diperoleh dari penempatan aktif; jangan menyimpan sumber penempatan kedua yang dapat berbeda. Tidak menyimpan token/password mentah.",
+      "bridge": false
+    },
+    "user_assignments": {
+      "name": "user_assignments",
+      "domain": "identity",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "users.id"
+        },
+        {
+          "name": "position_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "positions.id"
+        },
+        {
+          "name": "is_primary",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "valid_from",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "valid_until",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Histori penempatan sebagai entitas bisnis. Interval [valid_from,valid_until); NULL berarti belum berakhir. Boleh beberapa penempatan aktif pada kursi berbeda; maksimal satu utama pada suatu waktu. Satu kursi maksimal satu pengisi aktif; tidak boleh overlap pasangan user/posisi. Promosi/mutasi menutup interval lama dan membuka yang baru.",
+      "bridge": false
+    },
+    "user_roles": {
+      "name": "user_roles",
+      "domain": "identity",
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "key": "PK,FK",
+          "nullable": false,
+          "ref": "users.id"
+        },
+        {
+          "name": "role_id",
+          "type": "uuid",
+          "key": "PK,FK",
+          "nullable": false,
+          "ref": "roles.id"
+        }
+      ],
+      "note": "PK pasangan; tanpa timestamp.",
+      "bridge": true
+    },
+    "user_monitoring_scopes": {
+      "name": "user_monitoring_scopes",
+      "domain": "identity",
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "key": "PK,FK",
+          "nullable": false,
+          "ref": "users.id"
+        },
+        {
+          "name": "organization_unit_id",
+          "type": "uuid",
+          "key": "PK,FK",
+          "nullable": false,
+          "ref": "organization_units.id"
+        }
+      ],
+      "note": "PK pasangan; hak monitoring unit beserta seluruh turunannya. Tidak memberikan hak approval. Monitoring biasa juga dapat diturunkan dari seluruh posisi aktif pengguna.",
+      "bridge": true
+    },
+    "logins": {
+      "name": "logins",
+      "domain": "identity",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "users.id"
+        },
+        {
+          "name": "session_token_hash",
+          "type": "text",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "logged_in_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "expires_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "last_seen_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "logged_out_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "revoked_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Satu baris per sesi berhasil. expires_at > logged_in_at. Token disimpan hash, bukan token/cookie mentah.",
+      "bridge": false
+    },
+    "customer_categories": {
+      "name": "customer_categories",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "",
+      "bridge": false
+    },
+    "segments": {
+      "name": "segments",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "",
+      "bridge": false
+    },
+    "products": {
+      "name": "products",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "",
+      "bridge": false
+    },
+    "lead_types": {
+      "name": "lead_types",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Jenis/program lead, misalnya Own Lead, Birthday Call, atau Sales Trigger; bukan produk atau status.",
+      "bridge": false
+    },
+    "lead_sources": {
+      "name": "lead_sources",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "",
+      "bridge": false
+    },
+    "status_classes": {
+      "name": "status_classes",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Kode awal OPEN/PENDING/CLOSED. Closed tidak selalu berarti terjual.",
+      "bridge": false
+    },
+    "activity_types": {
+      "name": "activity_types",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "",
+      "bridge": false
+    },
+    "lead_event_types": {
+      "name": "lead_event_types",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "",
+      "bridge": false
+    },
+    "customers": {
+      "name": "customers",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "reference_no",
+          "type": "varchar(100)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(250)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "customer_category_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "customer_categories.id"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Reference No wajib unik per nasabah, disimpan sebagai teks dan menjadi identitas bisnis yang disepakati. Tidak menyimpan phone/email. Satu nasabah dapat mempunyai banyak leads; reference_no tidak diduplikasi ke leads.",
+      "bridge": false
+    },
+    "customer_segments": {
+      "name": "customer_segments",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "customer_id",
+          "type": "uuid",
+          "key": "PK,FK",
+          "nullable": false,
+          "ref": "customers.id"
+        },
+        {
+          "name": "segment_id",
+          "type": "uuid",
+          "key": "PK,FK",
+          "nullable": false,
+          "ref": "segments.id"
+        }
+      ],
+      "note": "PK pasangan tanpa timestamp. Nasabah boleh multisegmen; keanggotaan yang telah dirujuk lead tidak dihapus. Satu lead memilih satu segmen atribusi.",
+      "bridge": true
+    },
+    "statuses": {
+      "name": "statuses",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "status_class_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "status_classes.id"
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Keterangan status terstruktur, misalnya NO_ANSWER / Ditelepon tidak diangkat, masuk kelas OPEN. Kode/kelas yang telah dipakai histori tidak diubah maknanya; buat kode baru bila definisi berubah. Tidak ada flag snapshot.",
+      "bridge": false
+    },
+    "leads": {
+      "name": "leads",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "customer_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "customers.id"
+        },
+        {
+          "name": "segment_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "segments.id"
+        },
+        {
+          "name": "product_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "products.id"
+        },
+        {
+          "name": "organization_unit_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "organization_units.id"
+        },
+        {
+          "name": "lead_type_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "lead_types.id"
+        },
+        {
+          "name": "source_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "lead_sources.id"
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "users.id"
+        },
+        {
+          "name": "assigned_to_user_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "users.id"
+        },
+        {
+          "name": "current_status_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "statuses.id"
+        },
+        {
+          "name": "amount",
+          "type": "numeric(20,2)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "currency_code",
+          "type": "char(3)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "expired_date",
+          "type": "date",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "due_date",
+          "type": "date",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "closed_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "remarks",
+          "type": "text",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Composite FK (customer_id,segment_id) ke customer_segments. Satu segmen atribusi per lead, bukan pembatasan produk per segmen. Unit pemilik tidak berubah otomatis saat pegawai dimutasi. Satu amount/currency_code; tanpa realized_amount/sold_at. Hasil status membedakan Closed terjual dan Closed tanpa penjualan. Segment/product lead yang telah terjual dipertahankan untuk atribusi.",
+      "bridge": false
+    },
+    "activities": {
+      "name": "activities",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "activity_type_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "activity_types.id"
+        },
+        {
+          "name": "performed_by",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "users.id"
+        },
+        {
+          "name": "occurred_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "photo_keys",
+          "type": "text[]",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "latitude",
+          "type": "numeric(9,6)",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "longitude",
+          "type": "numeric(10,6)",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "location_address",
+          "type": "text",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Satu kejadian aktual dapat membahas banyak leads. occurred_at = waktu dilakukan; created_at = waktu input; updated_at = perubahan terakhir. photo_keys default array kosong, hanya key objek. Koordinat berpasangan dan dalam rentang; alamat dapat diketik/diberikan terpisah tanpa mengasumsikan layanan geocoding.",
+      "bridge": false
+    },
+    "lead_activities": {
+      "name": "lead_activities",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "lead_id",
+          "type": "uuid",
+          "key": "PK,FK",
+          "nullable": false,
+          "ref": "leads.id"
+        },
+        {
+          "name": "activity_id",
+          "type": "uuid",
+          "key": "PK,FK",
+          "nullable": false,
+          "ref": "activities.id"
+        },
+        {
+          "name": "status_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "statuses.id"
+        },
+        {
+          "name": "next_action_date",
+          "type": "date",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "remarks",
+          "type": "text",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        }
+      ],
+      "note": "PK (lead_id,activity_id), tanpa timestamp sesuai kesepakatan. Hasil/jadwal/remarks dapat berbeda per lead pada aktivitas sama. Waktu mengikuti activities. Histori hasil tidak ditimpa; koreksi dilakukan melalui aktivitas baru. Aktivitas terkait sekurangnya satu lead saat transaksi selesai.",
+      "bridge": true
+    },
+    "lead_events": {
+      "name": "lead_events",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "lead_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "leads.id"
+        },
+        {
+          "name": "event_type_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "lead_event_types.id"
+        },
+        {
+          "name": "actor_user_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "users.id"
+        },
+        {
+          "name": "previous_status_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "statuses.id"
+        },
+        {
+          "name": "new_status_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "statuses.id"
+        },
+        {
+          "name": "previous_owner_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "users.id"
+        },
+        {
+          "name": "new_owner_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "users.id"
+        },
+        {
+          "name": "occurred_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "remarks",
+          "type": "text",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Histori non-follow-up: pembuatan, distribusi, perpindahan pemilik, penutupan sistem. actor NULL untuk sistem. Jangan menyalin follow-up sebagai event yang sama. Pipeline menggabungkan event dan lead_activities JOIN activities.",
+      "bridge": false
+    },
+    "lead_comments": {
+      "name": "lead_comments",
+      "domain": "leads",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "lead_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "leads.id"
+        },
+        {
+          "name": "author_user_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "users.id"
+        },
+        {
+          "name": "body",
+          "type": "text",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Komentar per lead; aturan edit/hapus aplikasi lama belum diverifikasi.",
+      "bridge": false
+    },
+    "work_modes": {
+      "name": "work_modes",
+      "domain": "work",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Mode: WFH/WFO/CUTI.",
+      "bridge": false
+    },
+    "leave_types": {
+      "name": "leave_types",
+      "domain": "work",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "",
+      "bridge": false
+    },
+    "leave_statuses": {
+      "name": "leave_statuses",
+      "domain": "work",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Leave status yang terbukti: PENDING/APPROVED; status lain belum dikonfirmasi.",
+      "bridge": false
+    },
+    "leave_requests": {
+      "name": "leave_requests",
+      "domain": "work",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "applicant_user_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "users.id"
+        },
+        {
+          "name": "applicant_assignment_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "user_assignments.id"
+        },
+        {
+          "name": "approver_position_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "positions.id"
+        },
+        {
+          "name": "leave_type_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "leave_types.id"
+        },
+        {
+          "name": "status_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "leave_statuses.id"
+        },
+        {
+          "name": "start_date",
+          "type": "date",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "attachment_keys",
+          "type": "text[]",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "submitted_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "decided_by",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "users.id"
+        },
+        {
+          "name": "decided_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Mencakup izin dan cuti. Applicant assignment harus milik applicant dan berlaku saat submit; approver_position adalah kursi atasan langsung penempatan itu saat submit. end_date >= start_date. attachment_keys default array kosong, hanya key. decided_by menyimpan pelaku keputusan. Monitoring pusat tidak berarti approval. Kebijakan permohonan tertunda saat pejabat berganti/posisi kosong belum ditentukan; tidak dibuat fallback otomatis.",
+      "bridge": false
+    },
+    "attendance": {
+      "name": "attendance",
+      "domain": "work",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "users.id"
+        },
+        {
+          "name": "business_date",
+          "type": "date",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "work_mode_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "work_modes.id"
+        },
+        {
+          "name": "leave_request_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "leave_requests.id"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "UNIQUE(user_id, business_date). CUTI mensyaratkan leave_request disetujui milik pengguna dan tanggal dalam rentang. WFH/WFO tidak menunjuk leave. Validasi lintas tabel oleh layanan/trigger; tidak dapat dijamin CHECK lokal saja.",
+      "bridge": false
+    },
+    "content_types": {
+      "name": "content_types",
+      "domain": "content",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Jenis NEWS/LEARNING/FLYER.",
+      "bridge": false
+    },
+    "content_categories": {
+      "name": "content_categories",
+      "domain": "content",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "code",
+          "type": "varchar(80)",
+          "key": "UK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Kategori konten terpisah dari segments prospek.",
+      "bridge": false
+    },
+    "content_items": {
+      "name": "content_items",
+      "domain": "content",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "content_type_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "content_types.id"
+        },
+        {
+          "name": "category_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "content_categories.id"
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "users.id"
+        },
+        {
+          "name": "title",
+          "type": "varchar(250)",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "subtitle",
+          "type": "text",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "body",
+          "type": "text",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "media_keys",
+          "type": "text[]",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "published_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": true,
+          "ref": null
+        },
+        {
+          "name": "is_featured",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Type = News/Learning/Flyer; category = topik, bukan target penerima. is_featured untuk tampilan utama. media_keys default array kosong; hanya key, metadata file di object storage. published_at NULL untuk draft.",
+      "bridge": false
+    },
+    "content_target_rules": {
+      "name": "content_target_rules",
+      "domain": "content",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "content_item_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "content_items.id"
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "users.id"
+        },
+        {
+          "name": "organization_unit_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "organization_units.id"
+        },
+        {
+          "name": "position_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "positions.id"
+        },
+        {
+          "name": "role_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "roles.id"
+        },
+        {
+          "name": "lead_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "leads.id"
+        },
+        {
+          "name": "product_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "products.id"
+        },
+        {
+          "name": "segment_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "segments.id"
+        },
+        {
+          "name": "lead_type_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "lead_types.id"
+        },
+        {
+          "name": "status_class_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "ref": "status_classes.id"
+        },
+        {
+          "name": "include_descendants",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "Minimal satu filter terisi. AND dalam satu rule; OR antar-rule. Unit/posisi memakai penempatan aktif. Seluruh kondisi terkait lead harus cocok dalam SATU lead milik pengguna yang sama; segment_id = segmen atribusi lead. include_descendants hanya bermakna jika organization_unit_id terisi. Aturan diselesaikan saat distribusi; pengguna dideduplikasi.",
+      "bridge": false
+    },
+    "content_deliveries": {
+      "name": "content_deliveries",
+      "domain": "content",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "content_item_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "content_items.id"
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": false,
+          "ref": "users.id"
+        },
+        {
+          "name": "is_read",
+          "type": "boolean",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "nullable": false,
+          "ref": null
+        }
+      ],
+      "note": "UNIQUE(content_item_id,user_id). Entitas distribusi nyata, bukan penghubung murni. is_read default FALSE, menjadi TRUE saat detail berhasil dibuka; tidak mengklaim pemahaman isi. Distribusi ulang menambah penerima yang belum ada, tidak mereset is_read. Tidak ada flag/timestamp baca tambahan.",
+      "bridge": false
+    },
+    "targets": {
+      "name": "targets",
+      "domain": "identity",
+      "bridge": false,
+      "note": "Master target terpisah dari penerima. Nilai yang sama berlaku bagi semua pengguna penerima definisi target ini. Pengaitan ke data bisnis dan penghitungan pencapaian dilakukan service; tanpa metrik, periode atau rumus pada database.",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "PK",
+          "ref": null,
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)",
+          "key": "",
+          "ref": null,
+          "nullable": false
+        },
+        {
+          "name": "target_value",
+          "type": "numeric(20,2)",
+          "key": "",
+          "ref": null,
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "key": "",
+          "ref": null,
+          "nullable": true
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "key": "",
+          "ref": null,
+          "nullable": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "key": "",
+          "ref": null,
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "key": "",
+          "ref": null,
+          "nullable": false
+        }
+      ]
+    },
+    "user_targets": {
+      "name": "user_targets",
+      "domain": "identity",
+      "bridge": true,
+      "note": "PK gabungan user_id,target_id; tanpa timestamp. Satu target untuk banyak pengguna dan sebaliknya. Tidak ada override angka per penerima.",
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "key": "PK,FK",
+          "ref": "users.id",
+          "nullable": false
+        },
+        {
+          "name": "target_id",
+          "type": "uuid",
+          "key": "PK,FK",
+          "ref": "targets.id",
+          "nullable": false
+        }
+      ]
+    }
+  },
+  "diagrams": [
+    {
+      "name": "00-complete",
+      "title": "ERD lengkap",
+      "tables": [
+        "activities",
+        "activity_types",
+        "attendance",
+        "content_categories",
+        "content_deliveries",
+        "content_items",
+        "content_target_rules",
+        "content_types",
+        "customer_categories",
+        "customer_segments",
+        "customers",
+        "lead_activities",
+        "lead_comments",
+        "lead_event_types",
+        "lead_events",
+        "lead_sources",
+        "lead_types",
+        "leads",
+        "leave_requests",
+        "leave_statuses",
+        "leave_types",
+        "logins",
+        "organization_units",
+        "positions",
+        "products",
+        "roles",
+        "segments",
+        "status_classes",
+        "statuses",
+        "targets",
+        "user_assignments",
+        "user_monitoring_scopes",
+        "user_roles",
+        "user_targets",
+        "users",
+        "work_modes"
+      ],
+      "mermaid": "00-complete.mmd",
+      "svg": "00-complete.svg"
+    },
+    {
+      "name": "01-users-organization",
+      "title": "Pengguna, organisasi, penempatan, target dan sesi",
+      "tables": [
+        "logins",
+        "organization_units",
+        "positions",
+        "roles",
+        "targets",
+        "user_assignments",
+        "user_monitoring_scopes",
+        "user_roles",
+        "user_targets",
+        "users"
+      ],
+      "mermaid": "01-users-organization.mmd",
+      "svg": "01-users-organization.svg"
+    },
+    {
+      "name": "02-leads-activities",
+      "title": "Nasabah, leads dan aktivitas",
+      "tables": [
+        "activities",
+        "activity_types",
+        "customer_categories",
+        "customer_segments",
+        "customers",
+        "lead_activities",
+        "lead_comments",
+        "lead_event_types",
+        "lead_events",
+        "lead_sources",
+        "lead_types",
+        "leads",
+        "organization_units",
+        "products",
+        "segments",
+        "status_classes",
+        "statuses",
+        "users"
+      ],
+      "mermaid": "02-leads-activities.mmd",
+      "svg": "02-leads-activities.svg"
+    },
+    {
+      "name": "03-attendance-leave",
+      "title": "Kehadiran dan izin/cuti",
+      "tables": [
+        "attendance",
+        "leave_requests",
+        "leave_statuses",
+        "leave_types",
+        "positions",
+        "user_assignments",
+        "users",
+        "work_modes"
+      ],
+      "mermaid": "03-attendance-leave.mmd",
+      "svg": "03-attendance-leave.svg"
+    },
+    {
+      "name": "04-content",
+      "title": "Konten, target dan distribusi",
+      "tables": [
+        "content_categories",
+        "content_deliveries",
+        "content_items",
+        "content_target_rules",
+        "content_types",
+        "lead_types",
+        "leads",
+        "organization_units",
+        "positions",
+        "products",
+        "roles",
+        "segments",
+        "status_classes",
+        "users"
+      ],
+      "mermaid": "04-content.mmd",
+      "svg": "04-content.svg"
+    }
+  ]
+}

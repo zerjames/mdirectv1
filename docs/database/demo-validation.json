@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "synthetic_only": true,
+  "rerun_preserves_all_data": true,
+  "read_flags_preserved": true,
+  "bcrypt_hashes": true,
+  "counts": {
+    "users": 6,
+    "customers": 6,
+    "leads": 8,
+    "activities": 5,
+    "activity_results": 6,
+    "targets": 2,
+    "target_assignments": 4,
+    "leave_requests": 2,
+    "attendance": 6,
+    "content": 3,
+    "deliveries": 4
+  },
+  "passwords_published": false
+}
