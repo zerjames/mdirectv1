@@ -1,0 +1,783 @@
+package com.muamalat.mdirect;
+
+import static com.muamalat.mdirect.jooq.generated.Tables.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.fasterxml.jackson.databind.*;
+import com.muamalat.mdirect.config.StorageProperties;
+import com.muamalat.mdirect.dto.request.activity.FollowUpRequest;
+import com.muamalat.mdirect.dto.request.leave.*;
+import com.muamalat.mdirect.exception.BusinessException;
+import com.muamalat.mdirect.service.activity.ActivityService;
+import com.muamalat.mdirect.service.lead.LeadService;
+import com.muamalat.mdirect.service.leave.LeaveService;
+import io.minio.*;
+import java.io.*;
+import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.sql.DataSource;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.jooq.DSLContext;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.*;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@SpringBootTest(
+    properties = {
+      "app.jobs.expiry.enabled=false",
+      "app.jwt.secret=integration-only-secret-with-at-least-sixty-four-characters-123456789"
+    })
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+@Testcontainers
+class BackendIT {
+  @Container
+  static final PostgreSQLContainer<?> POSTGRES =
+      new PostgreSQLContainer<>("postgres:16-alpine")
+          .withDatabaseName("mdirect_test")
+          .withUsername("integration_user")
+          .withPassword("integration-only-postgres");
+
+  @Container
+  static final GenericContainer<?> MINIO =
+      new GenericContainer<>("bitnamilegacy/minio:latest")
+          .withImagePullPolicy(image -> false)
+          .withEnv("MINIO_ROOT_USER", "integration-admin")
+          .withEnv("MINIO_ROOT_PASSWORD", "integration-only-minio-password")
+          .withEnv("MINIO_DEFAULT_BUCKETS", "mdirect-test:none")
+          .withEnv("MINIO_BROWSER", "off")
+          .withExposedPorts(9000);
+
+  @DynamicPropertySource
+  static void properties(DynamicPropertyRegistry r) {
+    r.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+    r.add("spring.datasource.username", POSTGRES::getUsername);
+    r.add("spring.datasource.password", POSTGRES::getPassword);
+    r.add(
+        "app.storage.endpoint",
+        () -> "http://" + MINIO.getHost() + ":" + MINIO.getMappedPort(9000));
+    r.add(
+        "app.storage.public-endpoint",
+        () -> "http://" + MINIO.getHost() + ":" + MINIO.getMappedPort(9000));
+    r.add("app.storage.access-key", () -> "integration-admin");
+    r.add("app.storage.secret-key", () -> "integration-only-minio-password");
+    r.add("app.storage.bucket", () -> "mdirect-test");
+  }
+
+  @Autowired MockMvc mvc;
+  @Autowired ObjectMapper json;
+  @Autowired DSLContext dsl;
+  @Autowired JdbcTemplate jdbc;
+  @Autowired DataSource dataSource;
+  @Autowired PasswordEncoder passwords;
+  @Autowired LeadService leads;
+  @Autowired ActivityService activities;
+  @Autowired LeaveService leaves;
+
+  @Autowired
+  @Qualifier("storageClient")
+  MinioClient storage;
+
+  @Autowired StorageProperties storageProperties;
+  private UUID root,
+      branchA,
+      branchB,
+      hq,
+      head,
+      rm1,
+      rm2,
+      outside,
+      regional,
+      headPosition,
+      headAssignment;
+  private static final String PASSWORD = "integration-only-user-password";
+  private static final ZoneId JAKARTA = ZoneId.of("Asia/Jakarta");
+
+  private LocalDate today() {
+    return LocalDate.now(JAKARTA);
+  }
+
+  private UUID lookup(String table, String code) {
+    return jdbc.queryForObject("SELECT id FROM " + table + " WHERE code=?", UUID.class, code);
+  }
+
+  @BeforeEach
+  void fixtures() throws Exception {
+    try (var connection = dataSource.getConnection()) {
+      assertEquals(
+          "mdirect_test",
+          connection.getCatalog(),
+          "Fixture cleanup must never run against a local application database");
+    }
+    var tables =
+        jdbc.queryForList(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND"
+                + " table_type='BASE TABLE' AND table_name<>'flyway_schema_history'",
+            String.class);
+    assertEquals(35, tables.size());
+    tables.forEach(t -> assertTrue(t.matches("[a-z_]+")));
+    jdbc.execute("TRUNCATE TABLE " + String.join(",", tables) + " CASCADE");
+    new ResourceDatabasePopulator(new ClassPathResource("db/seed/init_seed.sql"))
+        .execute(dataSource);
+    for (int attempt = 0; attempt < 60; attempt++) {
+      var health =
+          MINIO.execInContainer(
+              "sh",
+              "-c",
+              "grep -qx minio /proc/1/comm && curl --fail --silent"
+                  + " http://127.0.0.1:9000/minio/health/ready");
+      if (health.getExitCode() == 0) break;
+      if (attempt == 59) fail("MinIO final server did not become ready");
+      Thread.sleep(250);
+    }
+    for (var item :
+        storage.listObjects(
+            ListObjectsArgs.builder().bucket("mdirect-test").recursive(true).build()))
+      storage.removeObject(
+          RemoveObjectArgs.builder()
+              .bucket("mdirect-test")
+              .object(item.get().objectName())
+              .build());
+    root = unit(null, "HQ");
+    branchA = unit(root, "BR-A");
+    branchB = unit(root, "BR-B");
+    String hash = passwords.encode(PASSWORD);
+    hq = user("hq", hash);
+    head = user("head", hash);
+    rm1 = user("sales1", hash);
+    rm2 = user("sales2", hash);
+    outside = user("outside", hash);
+    regional = user("regional", hash);
+    UUID regionalPosition = position(root, null, "DIRECTOR"),
+        hqPosition = position(root, null, "MONITOR");
+    headPosition = position(branchA, regionalPosition, "HEAD-A");
+    UUID otherHead = position(branchB, regionalPosition, "HEAD-B");
+    assign(regional, regionalPosition);
+    assign(hq, hqPosition);
+    headAssignment = assign(head, headPosition);
+    assign(rm1, position(branchA, headPosition, "SALES-1"));
+    assign(rm2, position(branchA, headPosition, "SALES-2"));
+    assign(outside, position(branchB, otherHead, "OUTSIDE"));
+    dsl.insertInto(USER_MONITORING_SCOPES)
+        .set(USER_MONITORING_SCOPES.USER_ID, hq)
+        .set(USER_MONITORING_SCOPES.ORGANIZATION_UNIT_ID, branchA)
+        .execute();
+  }
+
+  private UUID unit(UUID parent, String code) {
+    return dsl.insertInto(ORGANIZATION_UNITS)
+        .set(ORGANIZATION_UNITS.PARENT_UNIT_ID, parent)
+        .set(ORGANIZATION_UNITS.CODE, code)
+        .set(ORGANIZATION_UNITS.NAME, code)
+        .returning(ORGANIZATION_UNITS.ID)
+        .fetchOne()
+        .get(ORGANIZATION_UNITS.ID);
+  }
+
+  private UUID position(UUID unit, UUID parent, String code) {
+    return dsl.insertInto(POSITIONS)
+        .set(POSITIONS.ORGANIZATION_UNIT_ID, unit)
+        .set(POSITIONS.REPORTS_TO_POSITION_ID, parent)
+        .set(POSITIONS.CODE, code)
+        .set(POSITIONS.NAME, code)
+        .returning(POSITIONS.ID)
+        .fetchOne()
+        .get(POSITIONS.ID);
+  }
+
+  private UUID user(String username, String hash) {
+    return dsl.insertInto(USERS)
+        .set(USERS.USERNAME, username)
+        .set(USERS.SALES_ACCOUNT, username.toUpperCase(Locale.ROOT))
+        .set(USERS.FULL_NAME, "Fixture " + username)
+        .set(USERS.PASSWORD_HASH, hash)
+        .returning(USERS.ID)
+        .fetchOne()
+        .get(USERS.ID);
+  }
+
+  private UUID assign(UUID user, UUID position) {
+    return assign(user, position, OffsetDateTime.now().minusDays(1));
+  }
+
+  private UUID assign(UUID user, UUID position, OffsetDateTime from) {
+    return dsl.insertInto(USER_ASSIGNMENTS)
+        .set(USER_ASSIGNMENTS.USER_ID, user)
+        .set(USER_ASSIGNMENTS.POSITION_ID, position)
+        .set(USER_ASSIGNMENTS.IS_PRIMARY, true)
+        .set(USER_ASSIGNMENTS.VALID_FROM, from)
+        .returning(USER_ASSIGNMENTS.ID)
+        .fetchOne()
+        .get(USER_ASSIGNMENTS.ID);
+  }
+
+  private UUID lead(UUID owner, UUID unit, LocalDate due, LocalDate expired) {
+    UUID customer =
+        dsl.insertInto(CUSTOMERS)
+            .set(CUSTOMERS.REFERENCE_NO, "FIX-" + UUID.randomUUID())
+            .set(CUSTOMERS.NAME, "Synthetic Customer")
+            .set(CUSTOMERS.CUSTOMER_CATEGORY_ID, lookup("customer_categories", "INDIVIDU"))
+            .returning(CUSTOMERS.ID)
+            .fetchOne()
+            .get(CUSTOMERS.ID);
+    UUID segment = lookup("segments", "LEADS_HO");
+    dsl.insertInto(CUSTOMER_SEGMENTS)
+        .set(CUSTOMER_SEGMENTS.CUSTOMER_ID, customer)
+        .set(CUSTOMER_SEGMENTS.SEGMENT_ID, segment)
+        .execute();
+    return dsl.insertInto(LEADS)
+        .set(LEADS.CUSTOMER_ID, customer)
+        .set(LEADS.SEGMENT_ID, segment)
+        .set(LEADS.PRODUCT_ID, lookup("products", "TAB_HIJRAH"))
+        .set(LEADS.ORGANIZATION_UNIT_ID, unit)
+        .set(LEADS.LEAD_TYPE_ID, lookup("lead_types", "OWN_LEAD"))
+        .set(LEADS.ASSIGNED_TO_USER_ID, owner)
+        .set(LEADS.CREATED_BY, owner)
+        .set(LEADS.CURRENT_STATUS_ID, lookup("statuses", "OPEN"))
+        .set(LEADS.AMOUNT, new BigDecimal("100.25"))
+        .set(LEADS.CURRENCY_CODE, "IDR")
+        .set(LEADS.DUE_DATE, due)
+        .set(LEADS.EXPIRED_DATE, expired)
+        .returning(LEADS.ID)
+        .fetchOne()
+        .get(LEADS.ID);
+  }
+
+  private String token(String username) throws Exception {
+    var result =
+        mvc.perform(
+                post("/api/v1/auth/login")
+                    .contentType("application/json")
+                    .content(
+                        json.writeValueAsString(
+                            Map.of("identifier", username, "password", PASSWORD))))
+            .andExpect(status().isOk())
+            .andReturn();
+    return json.readTree(result.getResponse().getContentAsString()).path("token").asText();
+  }
+
+  private String bearer(String username) throws Exception {
+    return "Bearer " + token(username);
+  }
+
+  private int objectCount() throws Exception {
+    int count = 0;
+    for (var item :
+        storage.listObjects(
+            ListObjectsArgs.builder().bucket("mdirect-test").recursive(true).build())) {
+      item.get();
+      count++;
+    }
+    return count;
+  }
+
+  private FollowUpRequest followUp() {
+    return new FollowUpRequest(
+        "VISIT",
+        "HUBUNGI_LAGI_NANTI",
+        today().plusDays(1),
+        "Synthetic visit",
+        "Synthetic address",
+        -6.2,
+        106.8);
+  }
+
+  private MockMultipartFile photo() {
+    return new MockMultipartFile(
+        "photos",
+        "photo.png",
+        "image/png",
+        Base64.getDecoder()
+            .decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII="));
+  }
+
+  @Test
+  void loginLogoutAndExpiredSession() throws Exception {
+    String token = bearer("sales1");
+    mvc.perform(get("/api/v1/auth/me").header("Authorization", token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.salesAccount").value("SALES1"))
+        .andExpect(jsonPath("$.nik").value("SALES1"));
+    mvc.perform(post("/api/v1/auth/logout").header("Authorization", token))
+        .andExpect(status().isOk());
+    mvc.perform(get("/api/v1/auth/me").header("Authorization", token))
+        .andExpect(status().isUnauthorized());
+    token = bearer("sales1");
+    dsl.update(LOGINS)
+        .set(LOGINS.LOGGED_IN_AT, OffsetDateTime.now().minusHours(1))
+        .set(LOGINS.EXPIRES_AT, OffsetDateTime.now().minusSeconds(1))
+        .execute();
+    mvc.perform(get("/api/v1/auth/me").header("Authorization", token))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void masterAndCreateLeadPreserveFrontendContract() throws Exception {
+    String auth = bearer("sales1");
+    mvc.perform(get("/api/v1/master").header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.productItems.length()").value(50))
+        .andExpect(
+            jsonPath("$.leadSources[0].id").value(lookup("lead_types", "CAMPAIGN").toString()));
+    var request =
+        Map.of(
+            "referenceNo",
+            "SYNTHETIC-NEW",
+            "clientName",
+            "Synthetic New",
+            "customerCategoryId",
+            lookup("customer_categories", "INDIVIDU"),
+            "segmentId",
+            lookup("segments", "LEADS_HO"),
+            "productId",
+            lookup("products", "TAB_HIJRAH"),
+            "amount",
+            200,
+            "currencyCode",
+            "IDR");
+    var result =
+        mvc.perform(
+                post("/api/v1/leads")
+                    .header("Authorization", auth)
+                    .contentType("application/json")
+                    .content(json.writeValueAsString(request)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.source").value("Own Lead"))
+            .andExpect(jsonPath("$.sourceCode").value("OWN_LEAD"))
+            .andReturn();
+    String id = json.readTree(result.getResponse().getContentAsString()).path("leadId").asText();
+    mvc.perform(get("/api/v1/leads/" + id).header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.pipeline.length()").value(1));
+  }
+
+  @Test
+  void optionalSeedPreservesExistingNamesAndActivation() {
+    UUID id = lookup("products", "TAB_HIJRAH");
+    dsl.update(PRODUCTS)
+        .set(PRODUCTS.NAME, "Edited fixture product")
+        .set(PRODUCTS.IS_ACTIVE, false)
+        .where(PRODUCTS.ID.eq(id))
+        .execute();
+    new ResourceDatabasePopulator(new ClassPathResource("db/seed/init_seed.sql"))
+        .execute(dataSource);
+    var row =
+        dsl.select(PRODUCTS.NAME, PRODUCTS.IS_ACTIVE)
+            .from(PRODUCTS)
+            .where(PRODUCTS.ID.eq(id))
+            .fetchOne();
+    assertEquals("Edited fixture product", row.get(PRODUCTS.NAME));
+    assertFalse(row.get(PRODUCTS.IS_ACTIVE));
+    assertEquals(50, dsl.fetchCount(PRODUCTS));
+  }
+
+  @Test
+  void hierarchyAndUnitScopeNeverGrantUnrestrictedHqAccess() throws Exception {
+    UUID own = lead(rm1, branchA, today().plusDays(2), today().plusDays(5)),
+        other = lead(outside, branchB, today().plusDays(2), today().plusDays(5));
+    String hqAuth = bearer("hq");
+    mvc.perform(get("/api/v1/leads/" + own).header("Authorization", hqAuth))
+        .andExpect(status().isOk());
+    mvc.perform(get("/api/v1/leads/" + other).header("Authorization", hqAuth))
+        .andExpect(status().isForbidden());
+    mvc.perform(get("/api/v1/leads/" + other).header("Authorization", bearer("regional")))
+        .andExpect(status().isOk());
+    mvc.perform(get("/api/v1/leads/" + own).header("Authorization", bearer("sales2")))
+        .andExpect(status().isForbidden());
+    dsl.deleteFrom(USER_MONITORING_SCOPES).where(USER_MONITORING_SCOPES.USER_ID.eq(hq)).execute();
+    mvc.perform(get("/api/v1/leads/" + own).header("Authorization", hqAuth))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void scopedHqCanReassignButCannotTransferOutsideItsUnit() throws Exception {
+    UUID id = lead(rm1, branchA, today().plusDays(2), today().plusDays(5));
+    String auth = bearer("hq");
+    mvc.perform(
+            post("/api/v1/leads/" + id + "/reassign")
+                .header("Authorization", auth)
+                .contentType("application/json")
+                .content(json.writeValueAsString(Map.of("targetUserId", outside))))
+        .andExpect(status().isForbidden());
+    assertEquals(
+        rm1,
+        dsl.select(LEADS.ASSIGNED_TO_USER_ID)
+            .from(LEADS)
+            .where(LEADS.ID.eq(id))
+            .fetchOne(LEADS.ASSIGNED_TO_USER_ID));
+    mvc.perform(
+            post("/api/v1/leads/" + id + "/reassign")
+                .header("Authorization", auth)
+                .contentType("application/json")
+                .content(
+                    json.writeValueAsString(
+                        Map.of("targetUserId", rm2, "reason", "Synthetic transfer"))))
+        .andExpect(status().isOk());
+    assertEquals(1, dsl.fetchCount(LEAD_EVENTS, LEAD_EVENTS.LEAD_ID.eq(id)));
+    mvc.perform(get("/api/v1/leads/" + id).header("Authorization", bearer("sales1")))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void overdueDoesNotCloseAndExpiryClosesOnceWithoutGetSideEffects() throws Exception {
+    UUID overdue = lead(rm1, branchA, today().minusDays(1), today().plusDays(5)),
+        expired = lead(rm1, branchA, today().plusDays(2), today().minusDays(1)),
+        inclusive = lead(rm1, branchA, today(), today());
+    mvc.perform(get("/api/v1/leads").header("Authorization", bearer("sales1")))
+        .andExpect(status().isOk());
+    assertEquals(0, dsl.fetchCount(LEAD_EVENTS));
+    assertEquals(
+        lookup("statuses", "OPEN"),
+        dsl.select(LEADS.CURRENT_STATUS_ID)
+            .from(LEADS)
+            .where(LEADS.ID.eq(expired))
+            .fetchOne(LEADS.CURRENT_STATUS_ID));
+    assertEquals(1, leads.closeExpired());
+    assertEquals(0, leads.closeExpired());
+    assertEquals(
+        lookup("statuses", "OPEN"),
+        dsl.select(LEADS.CURRENT_STATUS_ID)
+            .from(LEADS)
+            .where(LEADS.ID.eq(overdue))
+            .fetchOne(LEADS.CURRENT_STATUS_ID));
+    assertEquals(
+        lookup("statuses", "OPEN"),
+        dsl.select(LEADS.CURRENT_STATUS_ID)
+            .from(LEADS)
+            .where(LEADS.ID.eq(inclusive))
+            .fetchOne(LEADS.CURRENT_STATUS_ID));
+    assertEquals(1, dsl.fetchCount(LEAD_EVENTS, LEAD_EVENTS.LEAD_ID.eq(expired)));
+  }
+
+  @Test
+  void uploadIsPrivateAndReturnedUrlsWorkWithoutFrontendChanges() throws Exception {
+    UUID id = lead(rm1, branchA, today().minusDays(1), today().plusDays(5));
+    String auth = bearer("sales1");
+    mvc.perform(
+            multipart("/api/v1/leads/" + id + "/follow-up")
+                .file(photo())
+                .param("activityType", "VISIT")
+                .param("activityResult", "HUBUNGI_LAGI_NANTI")
+                .param("nextActionDate", today().plusDays(1).toString())
+                .param("visitLocation", "Synthetic address")
+                .param("visitLat", "-6.2")
+                .param("visitLng", "106.8")
+                .header("Authorization", auth))
+        .andExpect(status().isOk());
+    var response =
+        mvc.perform(get("/api/v1/leads/" + id).header("Authorization", auth))
+            .andExpect(status().isOk())
+            .andReturn();
+    JsonNode activity =
+        json.readTree(response.getResponse().getContentAsString()).path("activities").get(0);
+    String key = activity.path("photoKeys").get(0).asText(),
+        url = activity.path("photoUrls").get(0).asText();
+    var http = HttpClient.newHttpClient();
+    assertEquals(
+        403,
+        http.send(
+                HttpRequest.newBuilder(
+                        URI.create(storageProperties.publicEndpoint() + "/mdirect-test/" + key))
+                    .GET()
+                    .build(),
+                HttpResponse.BodyHandlers.discarding())
+            .statusCode());
+    var signed =
+        http.send(
+            HttpRequest.newBuilder(URI.create(url)).GET().build(),
+            HttpResponse.BodyHandlers.ofByteArray());
+    assertEquals(200, signed.statusCode());
+    assertArrayEquals(photo().getBytes(), signed.body());
+    assertEquals(
+        "photo.png",
+        storage
+            .statObject(StatObjectArgs.builder().bucket("mdirect-test").object(key).build())
+            .userMetadata()
+            .get("original-filename"));
+    assertEquals(1, dsl.fetchCount(ACTIVITIES));
+    assertEquals(1, dsl.fetchCount(LEAD_ACTIVITIES));
+    assertEquals(0, dsl.fetchCount(LEAD_EVENTS));
+  }
+
+  @Test
+  void failedActivityRollsBackAndCompensatesUploadedObjects() throws Exception {
+    UUID id = lead(rm1, branchA, today(), today().plusDays(5));
+    jdbc.execute(
+        "CREATE FUNCTION integration_reject_activity() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN"
+            + " RAISE EXCEPTION 'Synthetic failure'; END $$");
+    jdbc.execute(
+        "CREATE TRIGGER integration_reject_activity BEFORE INSERT ON lead_activities FOR EACH ROW"
+            + " EXECUTE FUNCTION integration_reject_activity()");
+    try {
+      var failure =
+          assertThrows(
+              RuntimeException.class,
+              () -> activities.submit(rm1, id, followUp(), List.of(photo())));
+      assertTrue(
+          failure instanceof DataAccessException
+              || failure instanceof org.jooq.exception.DataAccessException);
+    } finally {
+      jdbc.execute("DROP TRIGGER integration_reject_activity ON lead_activities");
+      jdbc.execute("DROP FUNCTION integration_reject_activity()");
+    }
+    assertEquals(0, objectCount());
+    assertEquals(0, dsl.fetchCount(ACTIVITIES));
+    assertEquals(0, dsl.fetchCount(LEAD_ACTIVITIES));
+    assertEquals(
+        lookup("statuses", "OPEN"),
+        dsl.select(LEADS.CURRENT_STATUS_ID)
+            .from(LEADS)
+            .where(LEADS.ID.eq(id))
+            .fetchOne(LEADS.CURRENT_STATUS_ID));
+  }
+
+  @Test
+  void secondaryAssignmentAllowsMonitoringButNotUnrelatedApprovalOrTransfer() throws Exception {
+    UUID secondary = position(branchA, headPosition, "SECONDARY");
+    dsl.insertInto(USER_ASSIGNMENTS)
+        .set(USER_ASSIGNMENTS.USER_ID, outside)
+        .set(USER_ASSIGNMENTS.POSITION_ID, secondary)
+        .set(USER_ASSIGNMENTS.IS_PRIMARY, false)
+        .set(USER_ASSIGNMENTS.VALID_FROM, OffsetDateTime.now().minusDays(1))
+        .execute();
+    UUID request =
+        leaves
+            .submit(
+                outside,
+                new LeaveRequest("ANNUAL_LEAVE", today(), today(), "Synthetic leave"),
+                List.of())
+            .leaveRequestId();
+    var monitored =
+        leaves.approvals(head).stream()
+            .filter(r -> r.leaveRequestId().equals(request))
+            .findFirst()
+            .orElseThrow();
+    assertFalse(monitored.canApprove());
+    assertEquals(
+        HttpStatus.FORBIDDEN,
+        assertThrows(
+                BusinessException.class,
+                () -> leaves.decide(head, request, new LeaveDecisionRequest("APPROVED")))
+            .status());
+    UUID id = lead(rm1, branchA, today(), today().plusDays(5));
+    mvc.perform(
+            post("/api/v1/leads/" + id + "/reassign")
+                .header("Authorization", bearer("head"))
+                .contentType("application/json")
+                .content(json.writeValueAsString(Map.of("targetUserId", outside))))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void invalidRequestsAreRejectedBeforeAnyActivityOrMediaWrite() throws Exception {
+    UUID id = lead(rm1, branchA, today(), today().plusDays(5));
+    String auth = bearer("sales1");
+    mvc.perform(
+            post("/api/v1/leads")
+                .header("Authorization", auth)
+                .contentType("application/json")
+                .content("{}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").isString());
+    mvc.perform(
+            multipart("/api/v1/leads/" + id + "/follow-up")
+                .file(photo())
+                .param("activityType", "VISIT")
+                .param("activityResult", "HUBUNGI_LAGI_NANTI")
+                .header("Authorization", auth))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").isString());
+    assertEquals(0, dsl.fetchCount(ACTIVITIES));
+    assertEquals(0, objectCount());
+  }
+
+  private UUID pendingLeave() {
+    return leaves
+        .submit(
+            rm1, new LeaveRequest("ANNUAL_LEAVE", today(), today(), "Synthetic leave"), List.of())
+        .leaveRequestId();
+  }
+
+  @Test
+  void approvalUsesCurrentOccupantOfStoredSeatAndDeniesHqAndSelf() throws Exception {
+    UUID id = pendingLeave();
+    assertEquals(
+        HttpStatus.FORBIDDEN,
+        assertThrows(
+                BusinessException.class,
+                () -> leaves.decide(hq, id, new LeaveDecisionRequest("APPROVED")))
+            .status());
+    assertEquals(
+        HttpStatus.FORBIDDEN,
+        assertThrows(
+                BusinessException.class,
+                () -> leaves.decide(rm1, id, new LeaveDecisionRequest("APPROVED")))
+            .status());
+    UUID replacement = user("replacement", passwords.encode(PASSWORD));
+    dsl.update(USER_ASSIGNMENTS)
+        .set(USER_ASSIGNMENTS.VALID_UNTIL, OffsetDateTime.now())
+        .where(USER_ASSIGNMENTS.ID.eq(headAssignment))
+        .execute();
+    assign(replacement, headPosition, OffsetDateTime.now());
+    assertEquals(
+        HttpStatus.FORBIDDEN,
+        assertThrows(
+                BusinessException.class,
+                () -> leaves.decide(head, id, new LeaveDecisionRequest("APPROVED")))
+            .status());
+    leaves.decide(replacement, id, new LeaveDecisionRequest("APPROVED"));
+    assertEquals(1, dsl.fetchCount(ATTENDANCE, ATTENDANCE.USER_ID.eq(rm1)));
+    assertEquals(
+        HttpStatus.CONFLICT,
+        assertThrows(
+                BusinessException.class,
+                () -> leaves.decide(replacement, id, new LeaveDecisionRequest("REJECTED")))
+            .status());
+  }
+
+  @Test
+  void vacantApprovalSeatKeepsRequestPending() {
+    UUID id = pendingLeave();
+    dsl.update(USER_ASSIGNMENTS)
+        .set(USER_ASSIGNMENTS.VALID_UNTIL, OffsetDateTime.now())
+        .where(USER_ASSIGNMENTS.ID.eq(headAssignment))
+        .execute();
+    assertEquals(
+        HttpStatus.FORBIDDEN,
+        assertThrows(
+                BusinessException.class,
+                () -> leaves.decide(regional, id, new LeaveDecisionRequest("APPROVED")))
+            .status());
+    assertEquals(
+        lookup("leave_statuses", "PENDING"),
+        dsl.select(LEAVE_REQUESTS.STATUS_ID)
+            .from(LEAVE_REQUESTS)
+            .where(LEAVE_REQUESTS.ID.eq(id))
+            .fetchOne(LEAVE_REQUESTS.STATUS_ID));
+  }
+
+  @Test
+  void approvalAndJdbcAttendanceWriteShareOneTransaction() {
+    UUID id = pendingLeave();
+    jdbc.execute(
+        "CREATE FUNCTION integration_reject_attendance() RETURNS trigger LANGUAGE plpgsql AS $$"
+            + " BEGIN RAISE EXCEPTION 'Synthetic failure'; END $$");
+    jdbc.execute(
+        "CREATE TRIGGER integration_reject_attendance BEFORE INSERT ON attendance FOR EACH ROW"
+            + " EXECUTE FUNCTION integration_reject_attendance()");
+    try {
+      assertThrows(
+          DataAccessException.class,
+          () -> leaves.decide(head, id, new LeaveDecisionRequest("APPROVED")));
+    } finally {
+      jdbc.execute("DROP TRIGGER integration_reject_attendance ON attendance");
+      jdbc.execute("DROP FUNCTION integration_reject_attendance()");
+    }
+    assertEquals(
+        lookup("leave_statuses", "PENDING"),
+        dsl.select(LEAVE_REQUESTS.STATUS_ID)
+            .from(LEAVE_REQUESTS)
+            .where(LEAVE_REQUESTS.ID.eq(id))
+            .fetchOne(LEAVE_REQUESTS.STATUS_ID));
+    assertNull(
+        dsl.select(LEAVE_REQUESTS.DECIDED_AT)
+            .from(LEAVE_REQUESTS)
+            .where(LEAVE_REQUESTS.ID.eq(id))
+            .fetchOne(LEAVE_REQUESTS.DECIDED_AT));
+    assertEquals(0, dsl.fetchCount(ATTENDANCE));
+  }
+
+  @Test
+  void concurrentDecisionsHaveOneWinner() throws Exception {
+    UUID id = pendingLeave();
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      Callable<Boolean> action =
+          () -> {
+            try {
+              leaves.decide(head, id, new LeaveDecisionRequest("APPROVED"));
+              return true;
+            } catch (BusinessException e) {
+              assertEquals(HttpStatus.CONFLICT, e.status());
+              return false;
+            }
+          };
+      var results = pool.invokeAll(List.of(action, action));
+      assertEquals(
+          1,
+          results.stream()
+              .filter(
+                  f -> {
+                    try {
+                      return f.get();
+                    } catch (Exception e) {
+                      throw new RuntimeException(e);
+                    }
+                  })
+              .count());
+    }
+    assertEquals(1, dsl.fetchCount(ATTENDANCE));
+  }
+
+  @Test
+  void dashboardTeamVisitsAttendanceAndXlsxRemainCompatible() throws Exception {
+    UUID id = lead(rm1, branchA, today(), today().plusDays(5));
+    activities.submit(rm1, id, followUp(), List.of());
+    String auth = bearer("head");
+    mvc.perform(get("/api/v1/team").header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.members.length()").value(2));
+    mvc.perform(get("/api/v1/team/rms").header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(2));
+    mvc.perform(get("/api/v1/team/" + rm1 + "/leads").header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.leads.length()").value(1));
+    mvc.perform(get("/api/v1/team/visits").header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1));
+    mvc.perform(get("/api/v1/dashboard/summary").header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.dailySummary.followUpActivities").value(1));
+    String sales = bearer("sales1");
+    mvc.perform(
+            post("/api/v1/attendance/check-in")
+                .header("Authorization", sales)
+                .contentType("application/json")
+                .content("{\"workMode\":\"WFH\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.workModeCode").value("WFH"));
+    var export =
+        mvc.perform(
+                get("/api/v1/reports/export").param("scope", "team").header("Authorization", auth))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsByteArray();
+    try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(export))) {
+      assertEquals(17, workbook.getSheetAt(0).getRow(0).getLastCellNum());
+      assertEquals(1, workbook.getSheetAt(0).getLastRowNum());
+    }
+  }
+}

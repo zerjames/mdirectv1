@@ -1,0 +1,34 @@
+package com.muamalat.mdirect.controller.lead;
+
+import com.muamalat.mdirect.dto.request.activity.FollowUpRequest;
+import com.muamalat.mdirect.dto.response.activity.FollowUpResponse;
+import com.muamalat.mdirect.service.activity.ActivityService;
+import jakarta.validation.Valid;
+import java.util.*;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+@RequestMapping("/api/v1/leads/{leadId}")
+public class LeadActivityController {
+  private final ActivityService service;
+
+  public LeadActivityController(ActivityService service) {
+    this.service = service;
+  }
+
+  @PostMapping(value = "/follow-up", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public FollowUpResponse submit(
+      Authentication actor,
+      @PathVariable UUID leadId,
+      @Valid @ModelAttribute FollowUpRequest request,
+      @RequestParam(required = false) MultipartFile photo,
+      @RequestParam(required = false) List<MultipartFile> photos) {
+    var files = new ArrayList<MultipartFile>();
+    if (photo != null && !photo.isEmpty()) files.add(photo);
+    if (photos != null) photos.stream().filter(f -> !f.isEmpty()).forEach(files::add);
+    return service.submit(UUID.fromString(actor.getName()), leadId, request, files);
+  }
+}
