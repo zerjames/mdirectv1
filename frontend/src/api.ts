@@ -1,56 +1,147 @@
+export interface UserTarget {
+  targetId: string;
+  name: string;
+  targetValue: number;
+  description?: string | null;
+}
+
 export interface User {
-  userId: number;
+  userId: string;
+  username: string;
+  salesAccount: string;
   nik: string;
   name: string;
   position: string;
-  role: 'RM' | 'SPV';
+  positionCode?: string | null;
+  positionId?: string | null;
+  assignmentId?: string | null;
+  unitId?: string | null;
+  unitCode?: string | null;
+  unitName: string;
+  region?: string | null;
+  role: 'RM' | 'SPV' | 'HQ';
+  roles?: string[];
+  canMonitorTeam?: boolean;
   mktCodes: string;
-  uplineNik?: string;
-  attendanceToday: string;
+  uplineNik?: string | null;
+  uplineSalesAccount?: string | null;
+  uplineName?: string | null;
+  uplinePositionName?: string | null;
+  attendanceToday?: string | null;
+  attendanceCheckedInAt?: string | null;
+  targets?: UserTarget[];
+  unreadContentCount?: number;
 }
 
 export interface Lead {
-  leadId: number;
+  leadId: string;
+  customerId?: string;
   referenceNo: string;
   clientName: string;
   customerCategory: string;
+  customerCategoryCode?: string;
   leadsType: string;
+  leadTypeCode?: string;
   source: string;
+  sourceCode?: string;
   segment: string;
+  segmentCode?: string;
   product: string;
+  productCode?: string;
+  unitId?: string | null;
+  unitCode?: string | null;
+  unitName?: string;
+  unitRegion?: string | null;
   amount: number;
+  currencyCode?: string;
   status: string;
+  statusClassCode?: 'OPEN' | 'PENDING' | 'CLOSED' | string;
+  statusCode?: string;
+  statusName?: string;
   dueDate: string;
+  expiredDate?: string | null;
+  closedAt?: string | null;
   remarks: string;
+  ownerUserId?: string;
   ownerNik: string;
+  ownerName?: string;
   actionedToday: boolean;
   lastVisitLocation?: string | null;
   lastVisitLat?: number | null;
   lastVisitLng?: number | null;
   lastActivitySummary?: string | null;
+  photoCount?: number;
+  commentCount?: number;
+  closedResult?: string | null;
   createdAt: string;
+  isOverdue?: boolean;
+  isClosedBySystem?: boolean;
 }
 
 export interface LeadActivity {
-  leadActivityId: number;
-  leadId: number;
+  leadActivityId: string;
+  leadId: string;
   actorNik: string;
+  actorName?: string;
+  activityTypeCode?: string;
   activityType: string;
+  statusCode?: string;
   activityResult: string;
   statusAfter: string;
+  statusClassCode?: string;
   nextActionDate?: string | null;
   remarks?: string | null;
+  photoKeys?: string[];
+  photoUrls?: string[];
   visitPhotoPath?: string | null;
   visitPhotoName?: string | null;
   visitLocation?: string | null;
   visitLat?: number | null;
   visitLng?: number | null;
+  occurredAt?: string;
+  createdAt: string;
+}
+
+export interface LeadEvent {
+  eventId: string;
+  leadId: string;
+  eventTypeCode: string;
+  eventTypeName: string;
+  actorNik?: string | null;
+  actorName: string;
+  previousOwnerName?: string | null;
+  previousOwnerSalesAccount?: string | null;
+  newOwnerName?: string | null;
+  newOwnerSalesAccount?: string | null;
+  newStatusName?: string | null;
+  statusAfter?: string;
+  remarks?: string | null;
+  occurredAt: string;
+  createdAt: string;
+}
+
+export interface PipelineEntry {
+  id: string;
+  source: 'ACTIVITY' | 'EVENT';
+  title: string;
+  detail?: string | null;
+  statusAfter: string;
+  actorName?: string | null;
+  remarks?: string | null;
+  nextActionDate?: string | null;
+  photoUrls?: string[];
+  visitPhotoPath?: string | null;
+  visitPhotoName?: string | null;
+  visitLocation?: string | null;
+  visitLat?: number | null;
+  visitLng?: number | null;
+  occurredAt: string;
   createdAt: string;
 }
 
 export interface LeadComment {
-  leadCommentId: number;
-  leadId: number;
+  leadCommentId: string;
+  leadId: string;
   authorNik: string;
   authorName: string;
   authorRole: string;
@@ -59,22 +150,157 @@ export interface LeadComment {
 }
 
 export interface TeamMember {
+  userId: string;
+  username?: string;
+  salesAccount: string;
   nik: string;
   name: string;
   position: string;
+  role?: 'RM' | 'SPV' | 'HQ';
+  unitId?: string | null;
+  unitCode?: string | null;
+  unitName?: string;
+  region?: string | null;
   mktCodes: string;
   attendanceToday: string;
   actionedCount: number;
   activeCount: number;
   closedCount: number;
+  overdueCount?: number;
+}
+
+export interface AssignableRm {
+  userId: string;
+  username?: string;
+  salesAccount: string;
+  nik: string;
+  name: string;
+  position: string;
+  unitId?: string | null;
+  unitCode?: string | null;
+  unitName?: string;
+  region?: string | null;
+  role: 'RM';
+  attendanceToday?: string;
+  inMyTeam?: boolean;
+}
+
+export interface MasterItem {
+  id: string;
+  code: string;
+  name: string;
 }
 
 export interface MasterData {
-  activities: { activityId: number; name: string; requiresGeotag: boolean }[];
-  activityResults: { activityResultId: number; name: string; status: 'Open' | 'Pending' | 'Closed' }[];
+  activities: { id?: string; activityId: string; code?: string; name: string; requiresGeotag: boolean }[];
+  activityResults: {
+    id?: string;
+    activityResultId: string;
+    code?: string;
+    name: string;
+    statusClassCode?: string;
+    status: 'Open' | 'Pending' | 'Closed';
+  }[];
   segments: string[];
   products: string[];
+  segmentItems?: MasterItem[];
+  productItems?: MasterItem[];
+  customerCategories?: MasterItem[];
+  leadTypes?: MasterItem[];
+  leadSources?: MasterItem[];
+  workModes?: MasterItem[];
+  leaveTypes?: MasterItem[];
+  leaveStatuses?: MasterItem[];
   settings: Record<string, string>;
+}
+
+export interface AttendanceRecord {
+  checkedIn: boolean;
+  attendanceId?: string | null;
+  businessDate: string;
+  workModeId?: string | null;
+  workModeCode?: string | null;
+  workModeName?: string | null;
+  leaveRequestId?: string | null;
+  checkedInAt?: string | null;
+}
+
+export interface LeaveRequest {
+  leaveRequestId: string;
+  applicantUserId: string;
+  applicantName: string;
+  applicantSalesAccount: string;
+  applicantPosition?: string;
+  applicantUnitName?: string;
+  approverPositionId?: string;
+  approverPositionName: string;
+  leaveTypeId: string;
+  leaveTypeCode: string;
+  leaveTypeName: string;
+  statusId: string;
+  statusCode: 'PENDING' | 'APPROVED' | 'REJECTED' | string;
+  statusName: string;
+  startDate: string;
+  endDate: string;
+  reason: string;
+  attachmentKeys?: string[];
+  attachmentUrls?: string[];
+  submittedAt: string;
+  decidedByName?: string | null;
+  decidedAt?: string | null;
+  canApprove?: boolean;
+}
+
+export interface DashboardSummary {
+  startDate?: string;
+  endDate?: string;
+  rangeDays?: number;
+  activeDays?: number;
+  activeRmCount?: number;
+  totalCalls?: number;
+  totalVisits?: number;
+  avgCallPerDay?: number;
+  avgVisitPerDay?: number;
+  callTargetPerDay?: number;
+  visitTargetPerDay?: number;
+  dailySummary: {
+    leadsCreated: number;
+    followUpActivities: number;
+    leadsFollowedUp: number;
+  };
+  activityTrend: {
+    dateKey: string;
+    visit: number;
+    call: number;
+    total: number;
+  }[];
+  targets: UserTarget[];
+  unreadContentCount: number;
+}
+
+export interface VisitMapApiItem {
+  id: string;
+  leadId: string;
+  clientName: string;
+  rmUserId: string;
+  rmNik: string;
+  rmName: string;
+  branchId?: string | null;
+  branchCode?: string | null;
+  branchName?: string | null;
+  branchRegion?: string | null;
+  bmName?: string | null;
+  product: string;
+  status: string;
+  amount: number;
+  activityType: string;
+  activityResult: string;
+  visitLocation: string;
+  lat: number;
+  lng: number;
+  visitedAt: string;
+  photoPath?: string | null;
+  photoName?: string | null;
 }
 
 const TOKEN_KEY = 'mdirect_jwt';
@@ -106,13 +332,40 @@ async function req<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  login: (nik: string, password: string) =>
+  login: (identifier: string, password: string) =>
     req<{ token: string; user: User }>('/api/v1/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ nik, password }),
+      body: JSON.stringify({ identifier, password }),
     }),
+  logout: () =>
+    req<{ message: string }>('/api/v1/auth/logout', { method: 'POST' }).catch(() => ({ message: 'ok' })),
   me: () => req<User>('/api/v1/auth/me'),
   master: () => req<MasterData>('/api/v1/master'),
+  todayAttendance: () => req<AttendanceRecord>('/api/v1/attendance/today'),
+  checkIn: (workMode: string) =>
+    req<AttendanceRecord>('/api/v1/attendance/check-in', {
+      method: 'POST',
+      body: JSON.stringify({ workMode }),
+    }),
+  myLeaves: () => req<LeaveRequest[]>('/api/v1/leaves/my'),
+  teamLeaveApprovals: () => req<LeaveRequest[]>('/api/v1/leaves/approvals'),
+  submitLeave: (payload: { leaveTypeId: string; startDate: string; endDate: string; reason: string }) =>
+    req<{ leaveRequestId: string; statusCode: string; message: string }>('/api/v1/leaves', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  decideLeave: (leaveId: string, decision: 'APPROVED' | 'REJECTED') =>
+    req<{ leaveRequestId: string; statusCode: string; message: string }>(`/api/v1/leaves/${leaveId}/decision`, {
+      method: 'POST',
+      body: JSON.stringify({ decision }),
+    }),
+  dashboardSummary: (params?: { startDate?: string; endDate?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.startDate) q.set('startDate', params.startDate);
+    if (params?.endDate) q.set('endDate', params.endDate);
+    const qs = q.toString();
+    return req<DashboardSummary>(`/api/v1/dashboard/summary${qs ? `?${qs}` : ''}`);
+  },
   myLeads: (params?: { status?: string; ref?: string; client?: string }) => {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);
@@ -127,28 +380,58 @@ export const api = {
     ),
   createLead: (payload: Record<string, unknown>) =>
     req<Lead>('/api/v1/leads', { method: 'POST', body: JSON.stringify(payload) }),
-  leadDetail: (leadId: number) =>
-    req<{ lead: Lead; canEdit: boolean; activities: LeadActivity[]; comments: LeadComment[] }>(
-      `/api/v1/leads/${leadId}`
-    ),
-  submitFollowUp: (leadId: number, formData: FormData) =>
+  leadDetail: (leadId: string) =>
+    req<{
+      lead: Lead;
+      canEdit: boolean;
+      canReassign?: boolean;
+      activities: LeadActivity[];
+      events?: LeadEvent[];
+      pipeline?: PipelineEntry[];
+      comments: LeadComment[];
+    }>(`/api/v1/leads/${leadId}`),
+  reassignLead: (leadId: string, payload: { targetUserId: string; reason?: string }) =>
+    req<{
+      message: string;
+      eventId?: string | null;
+      previousOwnerUserId: string;
+      newOwnerUserId: string;
+      lead: Lead;
+    }>(`/api/v1/leads/${leadId}/reassign`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  submitFollowUp: (leadId: string, formData: FormData) =>
     req<{ message: string }>(`/api/v1/leads/${leadId}/follow-up`, {
       method: 'POST',
       body: formData,
     }),
-  addComment: (leadId: number, commentText: string) =>
-    req<LeadComment>(`/api/v1/leads/${leadId}/comments`, {
+  addComment: (leadId: string, commentText: string) =>
+    req<{ leadCommentId: string }>(`/api/v1/leads/${leadId}/comments`, {
       method: 'POST',
       body: JSON.stringify({ commentText }),
     }),
   monitoringTeam: () => req<{ supervisor: User; members: TeamMember[] }>('/api/v1/team'),
-  downlineLeads: (nik: string, params?: { status?: string; ref?: string; client?: string }) => {
+  assignableRms: (excludeUserId?: string) => {
+    const qs = excludeUserId ? `?excludeUserId=${encodeURIComponent(excludeUserId)}` : '';
+    return req<AssignableRm[]>(`/api/v1/team/rms${qs}`);
+  },
+  downlineLeads: (memberKey: string, params?: { status?: string; ref?: string; client?: string }) => {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);
     if (params?.ref) q.set('ref', params.ref);
     if (params?.client) q.set('client', params.client);
     const qs = q.toString();
-    return req<{ staff: User; leads: Lead[] }>(`/api/v1/team/${nik}/leads${qs ? `?${qs}` : ''}`);
+    return req<{ staff: User; leads: Lead[] }>(
+      `/api/v1/team/${encodeURIComponent(memberKey)}/leads${qs ? `?${qs}` : ''}`
+    );
+  },
+  teamVisits: (params?: { startDate?: string; endDate?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.startDate) q.set('startDate', params.startDate);
+    if (params?.endDate) q.set('endDate', params.endDate);
+    const qs = q.toString();
+    return req<VisitMapApiItem[]>(`/api/v1/team/visits${qs ? `?${qs}` : ''}`);
   },
   downloadReport: async (scope: 'my' | 'team') => {
     const token = getToken();
@@ -160,14 +443,16 @@ export const api = {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `MDirect-DDNM-Report-${scope}.xlsx`;
+    a.download = `MDirect-Leads-Report-${scope}.xlsx`;
     a.click();
     URL.revokeObjectURL(url);
   },
 };
 
-export function formatIDR(amount: number) {
-  return 'Rp ' + new Intl.NumberFormat('id-ID').format(Number(amount || 0));
+export function formatIDR(amount: number, currencyCode = 'IDR') {
+  const num = new Intl.NumberFormat('id-ID').format(Number(amount || 0));
+  if (!currencyCode || currencyCode.toUpperCase() === 'IDR') return 'Rp ' + num;
+  return `${currencyCode.toUpperCase()} ${num}`;
 }
 
 export function formatDateID(iso?: string | null) {
@@ -187,4 +472,3 @@ export function formatDateTimeID(iso?: string | null) {
     d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
   );
 }
-

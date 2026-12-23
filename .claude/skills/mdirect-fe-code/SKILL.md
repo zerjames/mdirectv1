@@ -42,3 +42,4 @@ Your job is to implement UI changes cleanly inside `frontend/` matching the appr
    docker compose up -d --build frontend
    ```
 3. Summarize modified files clearly and prepare a clean commit/PR.
+

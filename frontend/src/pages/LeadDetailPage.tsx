@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRightLeft,
   Lock,
   MapPin,
   Upload,
@@ -11,13 +12,60 @@ import {
   Image as ImageIcon,
   RefreshCw,
   ExternalLink,
+  X,
 } from 'lucide-react';
-import { api, Lead, LeadActivity, LeadComment, MasterData, formatDateID, formatDateTimeID, formatIDR } from '../api';
+import {
+  api,
+  AssignableRm,
+  Lead,
+  LeadActivity,
+  LeadComment,
+  MasterData,
+  PipelineEntry,
+  User,
+  formatDateID,
+  formatDateTimeID,
+  formatIDR,
+} from '../api';
 
-export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () => void }) {
+const RAW_COORD_REGEX = /-?\d{1,2}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}/;
+
+function sanitizeVisitLocation(loc?: string | null): string {
+  if (!loc) return 'Lokasi Visit Terverifikasi';
+  const trimmed = loc.trim();
+  if (!trimmed || RAW_COORD_REGEX.test(trimmed)) return 'Lokasi Visit Terverifikasi';
+  return trimmed;
+}
+
+function getAgingDays(createdAt?: string | null): number {
+  if (!createdAt) return 0;
+  const created = new Date(createdAt);
+  if (Number.isNaN(created.getTime())) return 0;
+  const now = new Date();
+  const diff = Math.floor((now.getTime() - created.getTime()) / (1000 * 60 * 60 * 24));
+  return diff >= 0 ? diff : 0;
+}
+
+interface LeadDetailPageProps {
+  leadId: string;
+  user?: User;
+  onBack: () => void;
+  onLeadLoaded?: (lead: Lead) => void;
+  onUpdated?: () => void;
+}
+
+export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }: LeadDetailPageProps) {
   const [lead, setLead] = useState<Lead | null>(null);
   const [canEdit, setCanEdit] = useState(false);
+  const [canReassign, setCanReassign] = useState(false);
+  const [rmOptions, setRmOptions] = useState<AssignableRm[]>([]);
+  const [loadingRms, setLoadingRms] = useState(false);
+  const [targetRmId, setTargetRmId] = useState('');
+  const [reassignReason, setReassignReason] = useState('');
+  const [reassigning, setReassigning] = useState(false);
+  const [reassignFeedback, setReassignFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [activities, setActivities] = useState<LeadActivity[]>([]);
+  const [pipeline, setPipeline] = useState<PipelineEntry[]>([]);
   const [comments, setComments] = useState<LeadComment[]>([]);
   const [master, setMaster] = useState<MasterData>({
     activities: [],
@@ -45,7 +93,15 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [remarks, setRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [commentText, setCommentText] = useState('');
+  const [sendingComment, setSendingComment] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
+    };
+  }, [photoPreviewUrl]);
 
   async function detectGps() {
     if (!navigator.geolocation) {
@@ -91,10 +147,10 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
               uniqueParts.length > 0 ? uniqueParts.join(', ') : data.display_name || 'Lokasi Visit Terverifikasi'
             );
           } else {
-            setVisitLocation('Lokasi Visit Terverifikasi (GPS)');
+            setVisitLocation('Lokasi Visit Terverifikasi');
           }
         } catch {
-          setVisitLocation('Lokasi Visit Terverifikasi (GPS)');
+          setVisitLocation('Lokasi Visit Terverifikasi');
         }
         setGpsStatus('locked');
       },
@@ -114,14 +170,46 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
     const res = await api.leadDetail(leadId);
     setLead(res.lead);
     setCanEdit(res.canEdit);
+    setCanReassign(Boolean(res.canReassign));
     setActivities(res.activities);
+    setPipeline(res.pipeline || []);
     setComments(res.comments);
+    onLeadLoaded?.(res.lead);
   }
 
   useEffect(() => {
+    setReassignFeedback(null);
+    setTargetRmId('');
+    setReassignReason('');
     load();
     api.master().then(setMaster).catch(() => {});
   }, [leadId]);
+
+  const isSupervisorUser = Boolean(user && (user.canMonitorTeam || user.role === 'SPV' || user.role === 'HQ'));
+  const showReassignFeature = Boolean(canReassign && (user ? isSupervisorUser : true));
+
+  useEffect(() => {
+    if (!showReassignFeature) {
+      setRmOptions([]);
+      return;
+    }
+    let active = true;
+    setLoadingRms(true);
+    api
+      .assignableRms()
+      .then((list) => {
+        if (active) setRmOptions(list);
+      })
+      .catch(() => {
+        if (active) setRmOptions([]);
+      })
+      .finally(() => {
+        if (active) setLoadingRms(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showReassignFeature]);
 
   const selectedActivity = master.activities.find((a) => a.name === activityType);
   const isFaceToFace = !!selectedActivity?.requiresGeotag;
@@ -130,16 +218,23 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
     if (canEdit && isFaceToFace && gpsStatus === 'idle') {
       detectGps();
     }
-  }, [canEdit, isFaceToFace]);
+  }, [canEdit, isFaceToFace, gpsStatus]);
+
+  function handleSelectPhoto(file: File | null) {
+    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
+    setPhoto(file);
+    setPhotoPreviewUrl(file ? URL.createObjectURL(file) : null);
+  }
 
   async function handleFollowUp(e: React.FormEvent) {
     e.preventDefault();
+    setFeedback(null);
     if (!activityType || !activityResult) {
-      alert('Silakan pilih Activity dan Activity Result terlebih dahulu.');
+      setFeedback({ type: 'error', text: 'Silakan pilih Activity dan Activity Result terlebih dahulu.' });
       return;
     }
     if (isFaceToFace && !visitLocation.trim()) {
-      alert('Lokasi visit wajib terdeteksi atau diisi untuk aktivitas tatap muka.');
+      setFeedback({ type: 'error', text: 'Lokasi visit wajib terdeteksi atau diisi untuk aktivitas tatap muka.' });
       return;
     }
     setSubmitting(true);
@@ -148,7 +243,7 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
       fd.append('activityType', activityType);
       fd.append('activityResult', activityResult);
       fd.append('statusAfter', statusAfter);
-      if (nextActionDate) fd.append('nextActionDate', nextActionDate);
+      if (statusAfter === 'Pending' && nextActionDate) fd.append('nextActionDate', nextActionDate);
       fd.append('remarks', remarks);
       if (isFaceToFace && visitLocation) fd.append('visitLocation', visitLocation);
       if (isFaceToFace && visitLat !== null && visitLng !== null) {
@@ -158,12 +253,12 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
       if (isFaceToFace && photo) fd.append('photo', photo);
       await api.submitFollowUp(leadId, fd);
       setRemarks('');
-      setPhoto(null);
-      setPhotoPreviewUrl(null);
+      handleSelectPhoto(null);
       await load();
-      alert('Follow up berhasil disimpan!');
+      onUpdated?.();
+      setFeedback({ type: 'success', text: 'Follow up berhasil disimpan dan tercatat pada Pipeline History.' });
     } catch (err: any) {
-      alert(err.message);
+      setFeedback({ type: 'error', text: err.message || 'Gagal menyimpan follow up.' });
     } finally {
       setSubmitting(false);
     }
@@ -172,23 +267,63 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
   async function handleComment(e: React.FormEvent) {
     e.preventDefault();
     if (!commentText.trim()) return;
-    await api.addComment(leadId, commentText);
-    setCommentText('');
-    await load();
+    setSendingComment(true);
+    try {
+      await api.addComment(leadId, commentText.trim());
+      setCommentText('');
+      await load();
+    } finally {
+      setSendingComment(false);
+    }
+  }
+
+  async function handleReassign(e: React.FormEvent) {
+    e.preventDefault();
+    setReassignFeedback(null);
+    if (!targetRmId) {
+      setReassignFeedback({ type: 'error', text: 'Silakan pilih akun RM tujuan terlebih dahulu.' });
+      return;
+    }
+    setReassigning(true);
+    try {
+      const res = await api.reassignLead(leadId, {
+        targetUserId: targetRmId,
+        reason: reassignReason.trim() || undefined,
+      });
+      setTargetRmId('');
+      setReassignReason('');
+      await load();
+      onUpdated?.();
+      setReassignFeedback({
+        type: 'success',
+        text: `${res.message} Riwayat pemindahan otomatis tercatat pada Pipeline History.`,
+      });
+    } catch (err: any) {
+      setReassignFeedback({ type: 'error', text: err.message || 'Gagal memindahkan lead ke RM tujuan.' });
+    } finally {
+      setReassigning(false);
+    }
   }
 
   if (!lead) {
-    return <div className="bg-white border border-[#E5E7EB] rounded-xl p-8 text-center text-[13px] text-[#6B7280]">Memuat detail nasabah...</div>;
+    return (
+      <div className="bg-white border border-[#E5E7EB] rounded-xl p-8 text-center text-[13px] text-[#6B7280]">
+        Memuat detail nasabah...
+      </div>
+    );
   }
+
+  const agingDays = getAgingDays(lead.createdAt);
+  const selectableRms = rmOptions.filter((rm) => rm.userId !== lead.ownerUserId);
 
   return (
     <div className="space-y-4">
-      {/* Top Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Top Action Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <button
           type="button"
           onClick={onBack}
-          className="h-[34px] px-3 rounded-lg bg-white border border-[#D1D5DB] hover:bg-gray-50 text-[12px] font-medium text-[#374151] inline-flex items-center gap-1.5"
+          className="h-[34px] px-3.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-[12px] font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" /> Kembali
         </button>
@@ -201,37 +336,40 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
             Source: {lead.source}
           </span>
           <span className="px-2.5 py-1 rounded-full bg-white border border-[#E5E7EB] font-medium text-[#374151]">
-            Due: {formatDateID(lead.dueDate)}
+            Aging: {agingDays} hari
           </span>
         </div>
       </div>
 
       {!canEdit && (
-        <div className="bg-white border border-[#E5E7EB] rounded-[10px] px-4 py-3 flex items-center gap-2.5 text-[12px] text-[#374151] font-medium">
-          <Lock className="w-4 h-4 text-[#5B2C91] shrink-0" />
-          Mode Supervisor (Read-Only): Data leads &amp; follow-up bersifat read-only. Gunakan Leads Comment untuk arahan
-          coaching.
+        <div className="bg-white border border-[#E5E7EB] rounded-[10px] px-4 py-3 flex items-start sm:items-center gap-2.5 text-[12px] text-[#374151] font-medium">
+          <Lock className="w-4 h-4 text-[#5B2C91] shrink-0 mt-0.5 sm:mt-0" />
+          <span>
+            {showReassignFeature
+              ? 'Mode Supervisor: Data follow-up bersifat read-only. Gunakan Pindahkan Lead ke RM Lain untuk mengalihkan kepemilikan lead atau Leads Comment untuk arahan coaching.'
+              : 'Mode Supervisor (Read-Only): Data leads & follow-up bersifat read-only. Gunakan Leads Comment untuk arahan coaching.'}
+          </span>
         </div>
       )}
 
       {/* 2-Column Content */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_374px] gap-5 items-start">
         {/* Left Column */}
-        <div className="space-y-5">
+        <div className="space-y-5 min-w-0">
           {/* 1. Leads Data */}
           <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
-            <div className="h-[48px] px-5 border-b border-[#F3F4F6] flex items-center justify-between">
+            <div className="h-[48px] px-4 lg:px-5 border-b border-[#F3F4F6] flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold tracking-wide text-[#111827]">1. LEADS DATA</span>
-              <span className="text-[11px] text-[#6B7280] flex items-center gap-1">
+              <span className="text-[11px] text-[#6B7280] flex items-center gap-1 shrink-0">
                 <Lock className="w-3 h-3" /> Identitas Terkunci
               </span>
             </div>
-            <div className="p-5 space-y-3.5 text-[13px]">
+            <div className="p-4 lg:p-5 space-y-3.5 text-[13px]">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <div className="text-[11px] text-[#6B7280] mb-1">Client Name</div>
-                  <div className="h-[38px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] flex items-center font-semibold text-[#111827]">
-                    {lead.clientName}
+                  <div className="text-[11px] text-[#6B7280] mb-1">Expired Date (Due Date)</div>
+                  <div className="h-[38px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] flex items-center text-[#374151]">
+                    {formatDateID(lead.dueDate)}
                   </div>
                 </div>
                 <div>
@@ -241,18 +379,90 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-[#6B7280] mb-1">Segment / Product</div>
-                  <div className="h-[38px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] flex items-center text-[#374151]">
-                    {lead.segment} · {lead.product}
+                  <div className="text-[11px] text-[#6B7280] mb-1">Client Name</div>
+                  <div className="h-[38px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] flex items-center font-semibold text-[#111827] truncate">
+                    {lead.clientName}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-[#6B7280] mb-1">Estimasi Amount</div>
-                  <div className="h-[38px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] flex items-center font-semibold text-[#111827]">
-                    {formatIDR(lead.amount)}
+                  <div className="text-[11px] text-[#6B7280] mb-1">Leads Type</div>
+                  <div className="h-[38px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] flex items-center text-[#374151]">
+                    {lead.leadsType}
                   </div>
                 </div>
               </div>
+
+              <div>
+                <div className="text-[11px] text-[#6B7280] mb-1.5">Customer Category</div>
+                <div className="flex flex-wrap gap-2">
+                  {(master.customerCategories && master.customerCategories.length > 0
+                    ? master.customerCategories.map((c) => c.name)
+                    : ['Individu', 'Non Individu', 'Muamalat Prioritas']
+                  ).map((cat) => {
+                    const selected = lead.customerCategory.toLowerCase() === cat.toLowerCase();
+                    return (
+                      <div
+                        key={cat}
+                        className={`inline-flex items-center gap-2 h-[36px] px-3 rounded-lg border text-[12px] ${
+                          selected
+                            ? canEdit
+                              ? 'bg-[#FAF8FD] border-[#5B2C91] font-semibold text-[#111827]'
+                              : 'bg-[#F9FAFB] border-[#D1D5DB] font-semibold text-[#374151]'
+                            : 'bg-white border-[#E5E7EB] text-[#6B7280]'
+                        }`}
+                      >
+                        <span
+                          className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
+                            selected
+                              ? canEdit
+                                ? 'border-[#5B2C91]'
+                                : 'border-[#6B7280]'
+                              : 'border-[#D1D5DB]'
+                          }`}
+                        >
+                          {selected && (
+                            <span
+                              className={`w-2 h-2 rounded-full ${canEdit ? 'bg-[#5B2C91]' : 'bg-[#6B7280]'}`}
+                            />
+                          )}
+                        </span>
+                        <span>{cat}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <div className="text-[11px] text-[#6B7280] mb-1">Segment</div>
+                  <div className="h-[38px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] flex items-center text-[#374151]">
+                    {lead.segment}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#6B7280] mb-1">Product</div>
+                  <div className="h-[38px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] flex items-center text-[#374151]">
+                    {lead.product}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <div className="text-[11px] text-[#6B7280] mb-1">Amount ({lead.currencyCode || 'IDR'})</div>
+                  <div className="h-[38px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] flex items-center font-semibold text-[#111827]">
+                    {formatIDR(lead.amount, lead.currencyCode)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#6B7280] mb-1">Pemilik Lead (RM)</div>
+                  <div className="h-[38px] px-3 rounded-lg bg-[#FAF8FD] border border-[#DDD6FE] flex items-center font-semibold text-[#5B2C91] truncate">
+                    {lead.ownerName ? `${lead.ownerName} (${lead.ownerNik})` : lead.ownerNik}
+                  </div>
+                </div>
+              </div>
+
               {lead.remarks && (
                 <div className="p-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[12px] text-[#4B5563]">
                   <div className="text-[11px] font-semibold text-[#374151] mb-0.5">Metadata / Initial Remarks</div>
@@ -264,12 +474,24 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
 
           {/* 2. Latest Follow Up Data */}
           <form onSubmit={handleFollowUp} className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
-            <div className="h-[48px] px-5 border-b border-[#F3F4F6] flex items-center justify-between">
+            <div className="px-4 lg:px-5 py-3 border-b border-[#F3F4F6] flex flex-col sm:flex-row sm:items-center justify-between gap-1">
               <span className="text-[11px] font-bold tracking-wide text-[#111827]">2. LATEST FOLLOW UP DATA</span>
-              <span className="text-[11px] text-[#6B7280]">Tatap muka wajib Upload Foto &amp; Lokasi</span>
+              <span className="text-[11px] text-[#6B7280]">Tatap muka wajib Upload Foto &amp; Geotag</span>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-4 lg:p-5 space-y-4">
+              {feedback && (
+                <div
+                  className={`p-3 rounded-lg border text-[12px] font-medium ${
+                    feedback.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-red-50 border-red-200 text-red-700'
+                  }`}
+                >
+                  {feedback.text}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[12px] font-medium text-[#374151] mb-1">Activity *</label>
@@ -278,11 +500,11 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                     value={activityType}
                     onChange={(e) => setActivityType(e.target.value)}
                     required
-                    className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] text-[13px]"
+                    className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] disabled:text-[#6B7280] text-[13px] focus:border-[#5B2C91] focus:outline-none"
                   >
                     <option value="">-- Please select activity --</option>
                     {master.activities.map((a) => (
-                      <option key={a.name} value={a.name}>
+                      <option key={a.activityId} value={a.name}>
                         {a.name}
                       </option>
                     ))}
@@ -301,11 +523,11 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                       if (found) setStatusAfter(found.status);
                     }}
                     required
-                    className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] text-[13px]"
+                    className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] disabled:text-[#6B7280] text-[13px] focus:border-[#5B2C91] focus:outline-none"
                   >
                     <option value="">-- Please select activity result --</option>
                     {master.activityResults.map((r) => (
-                      <option key={r.name} value={r.name}>
+                      <option key={r.activityResultId} value={r.name}>
                         {r.name} - [ {r.status.toUpperCase()} ]
                       </option>
                     ))}
@@ -314,29 +536,29 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
               </div>
 
               {canEdit && isFaceToFace && (
-                <div className="p-4 rounded-[10px] bg-[#FAFAFC] border border-[#E5E7EB] space-y-3">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="p-3.5 lg:p-4 rounded-[10px] bg-[#FAFAFC] border border-[#E5E7EB] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-[12px] font-semibold text-[#111827]">
-                      <MapPin className="w-4 h-4 text-[#5B2C91]" />
-                      Bukti Visit · Upload Foto &amp; Geotag
+                      <MapPin className="w-4 h-4 text-[#5B2C91] shrink-0" />
+                      <span>Bukti Visit · Upload Foto &amp; Geotag</span>
                     </div>
                     <button
                       type="button"
                       onClick={detectGps}
                       disabled={gpsStatus === 'loading'}
-                      className="h-[28px] px-2.5 rounded-md bg-white border border-[#D1D5DB] hover:bg-gray-50 text-[11px] font-medium text-[#374151] inline-flex items-center gap-1.5"
+                      className="h-[30px] px-3 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-[11px] font-semibold text-white inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition-colors"
                     >
                       <RefreshCw className={`w-3 h-3 ${gpsStatus === 'loading' ? 'animate-spin' : ''}`} />
                       {gpsStatus === 'loading' ? 'Mendeteksi...' : 'Refresh GPS'}
                     </button>
                   </div>
 
-                  {/* Geotagging Status Card (clean location name only, no raw coordinates) */}
-                  <div className="p-3 rounded-lg bg-white border border-[#E5E7EB] space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
+                  {/* Geotagging Status Card (clean location name + Google Maps link, ZERO raw coordinates) */}
+                  <div className="p-3 rounded-lg bg-white border border-[#E5E7EB] space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-[12px] font-semibold text-[#111827]">
                         <span
-                          className={`w-2 h-2 rounded-full ${
+                          className={`w-2 h-2 rounded-full shrink-0 ${
                             gpsStatus === 'locked'
                               ? 'bg-emerald-500'
                               : gpsStatus === 'loading'
@@ -344,18 +566,20 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                               : 'bg-gray-400'
                           }`}
                         />
-                        {gpsStatus === 'locked'
-                          ? 'Lokasi Visit Terkunci'
-                          : gpsStatus === 'loading'
-                          ? 'Mendeteksi lokasi GPS Anda...'
-                          : 'Lokasi Belum Terdeteksi Otomatis'}
+                        <span>
+                          {gpsStatus === 'locked'
+                            ? 'Lokasi Visit Terkunci'
+                            : gpsStatus === 'loading'
+                            ? 'Mendeteksi lokasi GPS Anda...'
+                            : 'Lokasi Belum Terdeteksi Otomatis'}
+                        </span>
                       </div>
                       {visitLat !== null && visitLng !== null && (
                         <a
                           href={`https://www.google.com/maps?q=${visitLat},${visitLng}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-[11px] font-medium text-[#5B2C91] hover:underline inline-flex items-center gap-1"
+                          className="text-[11px] font-medium text-[#5B2C91] hover:underline inline-flex items-center gap-1 shrink-0"
                         >
                           Google Maps <ExternalLink className="w-3 h-3" />
                         </a>
@@ -367,48 +591,54 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                     <input
                       value={visitLocation}
                       onChange={(e) => setVisitLocation(e.target.value)}
-                      placeholder="Alamat lokasi otomatis terisi dari GPS (atau ketik manual)..."
+                      placeholder="Nama gedung / jalan otomatis terisi dari GPS (atau ketik manual)..."
                       className="w-full h-[34px] px-2.5 rounded-md bg-[#F9FAFB] border border-[#E5E7EB] focus:bg-white focus:border-[#5B2C91] focus:outline-none text-[12px] text-[#374151]"
                     />
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3">
-                    <label className="h-[38px] px-3.5 rounded-lg bg-white border-[1.5px] border-[#5B2C91] text-[#5B2C91] text-[12px] font-semibold inline-flex items-center gap-2 cursor-pointer hover:bg-[#FAF8FD]">
+                    <label className="h-[38px] px-3.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[12px] font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors">
                       <Upload className="w-4 h-4" />
                       Upload Foto Bukti Visit
                       <input
                         type="file"
                         accept="image/*"
                         className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0] || null;
-                          setPhoto(f);
-                          setPhotoPreviewUrl(f ? URL.createObjectURL(f) : null);
-                        }}
+                        onChange={(e) => handleSelectPhoto(e.target.files?.[0] || null)}
                       />
                     </label>
                     <span className="text-[11px] text-[#6B7280]">JPG / PNG maks. 5 MB · Tanpa watermark web</span>
                   </div>
 
                   {photo && (
-                    <div className="p-2.5 rounded-lg bg-white border border-[#E5E7EB] flex items-center gap-3">
-                      {photoPreviewUrl ? (
-                        <img
-                          src={photoPreviewUrl}
-                          alt="Preview bukti visit"
-                          className="w-12 h-12 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
-                        />
-                      ) : (
-                        <div className="w-10 h-10 rounded-lg bg-[#FAF8FD] border border-[#E9D5FF] flex items-center justify-center">
-                          <ImageIcon className="w-4 h-4 text-[#5B2C91]" />
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <div className="text-[12px] font-semibold text-[#111827] truncate">{photo.name}</div>
-                        <div className="text-[11px] text-[#6B7280]">
-                          {(photo.size / 1024 / 1024).toFixed(2)} MB · Foto asli siap dikirim
+                    <div className="p-2.5 rounded-lg bg-white border border-[#E5E7EB] flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {photoPreviewUrl ? (
+                          <img
+                            src={photoPreviewUrl}
+                            alt="Preview bukti visit"
+                            className="w-12 h-12 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-lg bg-[#FAF8FD] border border-[#E9D5FF] flex items-center justify-center shrink-0">
+                            <ImageIcon className="w-4 h-4 text-[#5B2C91]" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-[12px] font-semibold text-[#111827] truncate">{photo.name}</div>
+                          <div className="text-[11px] text-[#6B7280]">
+                            {(photo.size / 1024 / 1024).toFixed(2)} MB · Foto asli siap dikirim
+                          </div>
                         </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPhoto(null)}
+                        aria-label="Hapus foto"
+                        className="p-1.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white shrink-0 transition-colors"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
                   )}
                 </div>
@@ -417,7 +647,7 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[12px] font-medium text-[#374151] mb-1">
-                    Status Setelah Follow Up (Otomatis dari Result)
+                    Status Setelah Follow Up
                   </label>
                   <input
                     disabled
@@ -425,17 +655,17 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                     className="w-full h-[40px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[13px] font-semibold text-[#111827]"
                   />
                 </div>
-                {statusAfter === 'Pending' && (
+                {(statusAfter === 'Pending' || !canEdit) && (
                   <div>
                     <label className="block text-[12px] font-medium text-[#374151] mb-1">
-                      Next Action Date (Wajib untuk Pending)
+                      Next Action Date (Wajib untuk status Pending)
                     </label>
                     <input
                       type="date"
                       disabled={!canEdit}
                       value={nextActionDate}
                       onChange={(e) => setNextActionDate(e.target.value)}
-                      className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] disabled:bg-[#F9FAFB] text-[13px]"
+                      className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] disabled:bg-[#F9FAFB] disabled:text-[#6B7280] text-[13px] focus:border-[#5B2C91] focus:outline-none"
                     />
                   </div>
                 )}
@@ -449,17 +679,17 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
                   placeholder="Tuliskan detail produk, hasil kunjungan/telepon..."
-                  className="w-full p-3 rounded-lg border border-[#D1D5DB] disabled:bg-[#F9FAFB] text-[13px]"
+                  className="w-full p-3 rounded-lg border border-[#D1D5DB] disabled:bg-[#F9FAFB] disabled:text-[#6B7280] text-[13px] focus:border-[#5B2C91] focus:outline-none"
                 />
               </div>
             </div>
 
             {canEdit && (
-              <div className="px-5 py-3.5 bg-[#FAFAFC] border-t border-[#F3F4F6]">
+              <div className="px-4 lg:px-5 py-3.5 bg-[#FAFAFC] border-t border-[#F3F4F6]">
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="h-[40px] px-4 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+                  className="h-[40px] px-4 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-60 transition-colors"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   {submitting ? 'Menyimpan...' : 'Submit Follow Up'}
@@ -469,94 +699,234 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
           </form>
         </div>
 
-        {/* Right Column: 3. Pipeline History (Top-to-Bottom Chronological!) + 4. Leads Comment */}
-        <div className="space-y-5">
+        {/* Right Column: Reassign Card (Supervisor/BM only) + 3. Pipeline History + 4. Leads Comment */}
+        <div className="space-y-5 min-w-0">
+          {showReassignFeature && (
+            <form onSubmit={handleReassign} className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
+              <div className="h-[48px] px-4 lg:px-5 border-b border-[#F3F4F6] flex items-center gap-2">
+                <ArrowRightLeft className="w-4 h-4 text-[#5B2C91] shrink-0" />
+                <span className="text-[11px] font-bold tracking-wide text-[#111827]">
+                  PINDAHKAN LEAD KE RM LAIN
+                </span>
+              </div>
+              <div className="p-4 lg:p-5 space-y-3.5">
+                <div className="p-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[12px]">
+                  <div className="text-[11px] text-[#6B7280]">RM Pemilik Saat Ini</div>
+                  <div className="font-semibold text-[#111827] mt-0.5 break-words">
+                    {lead.ownerName ? `${lead.ownerName} (${lead.ownerNik})` : lead.ownerNik}
+                    {lead.unitName ? ` · ${lead.unitName}` : ''}
+                  </div>
+                </div>
+
+                {reassignFeedback && (
+                  <div
+                    className={`p-3 rounded-lg border text-[12px] font-medium ${
+                      reassignFeedback.type === 'success'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-red-50 border-red-200 text-red-700'
+                    }`}
+                  >
+                    {reassignFeedback.text}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[12px] font-medium text-[#374151] mb-1">RM Tujuan *</label>
+                  <select
+                    value={targetRmId}
+                    onChange={(e) => setTargetRmId(e.target.value)}
+                    disabled={loadingRms || reassigning || selectableRms.length === 0}
+                    required
+                    className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] disabled:text-[#6B7280] text-[13px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                  >
+                    <option value="">
+                      {loadingRms
+                        ? 'Memuat daftar RM...'
+                        : selectableRms.length === 0
+                        ? 'Tidak ada akun RM tujuan lainnya'
+                        : '-- Pilih akun RM tujuan --'}
+                    </option>
+                    {selectableRms.map((rm) => (
+                      <option key={rm.userId} value={rm.userId}>
+                        {rm.name} ({rm.salesAccount}){rm.unitName ? ` — ${rm.unitName}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[12px] font-medium text-[#374151] mb-1">
+                    Alasan Pemindahan (Opsional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={reassignReason}
+                    onChange={(e) => setReassignReason(e.target.value)}
+                    disabled={reassigning}
+                    maxLength={500}
+                    placeholder="Contoh: Penyesuaian beban kerja atau mutasi portofolio RM..."
+                    className="w-full p-2.5 rounded-lg border border-[#D1D5DB] disabled:bg-[#F9FAFB] text-[12px] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#5B2C91] focus:outline-none"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={reassigning || !targetRmId || selectableRms.length === 0}
+                  className="w-full min-h-[44px] lg:min-h-0 lg:h-[40px] px-4 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+                >
+                  <ArrowRightLeft className="w-4 h-4 shrink-0" />
+                  <span>{reassigning ? 'Memindahkan Lead...' : 'Pindahkan Lead'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+
           <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
-            <div className="h-[48px] px-5 border-b border-[#F3F4F6] flex items-center gap-2">
+            <div className="h-[48px] px-4 lg:px-5 border-b border-[#F3F4F6] flex items-center gap-2">
               <Activity className="w-4 h-4 text-[#5B2C91]" />
               <span className="text-[11px] font-bold tracking-wide text-[#111827]">3. PIPELINE HISTORY</span>
             </div>
-            <div className="p-5 divide-y divide-[#F3F4F6]">
-              {activities.map((a, idx) => {
-                const isLatest = idx === activities.length - 1;
-                return (
-                  <div key={a.leadActivityId} className={idx === 0 ? 'pb-3.5' : 'py-3.5'}>
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="flex items-center gap-2 text-[11px]">
-                        <span
-                          className={`w-2 h-2 rounded-full ${isLatest ? 'bg-[#5B2C91]' : 'bg-[#D1D5DB]'}`}
-                        />
-                        <span className={isLatest ? 'font-semibold text-[#5B2C91]' : 'text-[#6B7280]'}>
-                          {formatDateTimeID(a.createdAt)}
+            <div className="p-4 lg:p-5 divide-y divide-[#F3F4F6]">
+              {pipeline.length === 0 && activities.length === 0 ? (
+                <div className="text-[12px] text-[#6B7280] text-center py-3">Belum ada riwayat pipeline.</div>
+              ) : (
+                (pipeline.length > 0
+                  ? pipeline
+                  : activities.map((a): PipelineEntry => ({
+                      id: a.leadActivityId,
+                      source: 'ACTIVITY',
+                      title: a.activityType,
+                      detail: a.activityResult,
+                      statusAfter: a.statusAfter,
+                      actorName: a.actorName || a.actorNik,
+                      remarks: a.remarks,
+                      nextActionDate: a.nextActionDate,
+                      photoUrls: a.photoUrls || (a.visitPhotoPath ? [a.visitPhotoPath] : []),
+                      visitPhotoPath: a.visitPhotoPath,
+                      visitPhotoName: a.visitPhotoName,
+                      visitLocation: a.visitLocation,
+                      visitLat: a.visitLat,
+                      visitLng: a.visitLng,
+                      occurredAt: a.occurredAt || a.createdAt,
+                      createdAt: a.createdAt,
+                    }))
+                ).map((a, idx, arr) => {
+                  const isLatest = idx === arr.length - 1;
+                  const photoUrls = a.photoUrls && a.photoUrls.length > 0 ? a.photoUrls : a.visitPhotoPath ? [a.visitPhotoPath] : [];
+                  return (
+                    <div key={`${a.source}-${a.id}`} className={idx === 0 ? 'pb-3.5' : 'py-3.5'}>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="flex items-center gap-2 text-[11px] min-w-0">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${isLatest ? 'bg-[#5B2C91]' : 'bg-[#D1D5DB]'}`}
+                          />
+                          <span className={`truncate ${isLatest ? 'font-semibold text-[#5B2C91]' : 'text-[#6B7280]'}`}>
+                            {formatDateTimeID(a.occurredAt || a.createdAt)}
+                          </span>
                         </span>
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-                          isLatest
-                            ? 'bg-[#FAF8FD] border border-[#DDD6FE] text-[#5B2C91]'
-                            : 'bg-[#F3F4F6] text-[#374151]'
-                        }`}
-                      >
-                        {a.statusAfter}
-                      </span>
-                    </div>
-                    <div className="text-[13px] font-semibold text-[#111827]">
-                      {a.activityType} — {a.activityResult}
-                    </div>
-                    {a.remarks && <p className="text-[12px] text-[#4B5563] mt-1">{a.remarks}</p>}
-                    {a.visitPhotoName && (
-                      <div className="mt-2 p-2.5 rounded-lg bg-[#FAFAFC] border border-[#E5E7EB] flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-lg bg-white border border-[#E5E7EB] flex items-center justify-center shrink-0">
-                          <ImageIcon className="w-4 h-4 text-[#5B2C91]" />
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-semibold shrink-0 ${
+                            isLatest
+                              ? 'bg-[#FAF8FD] border border-[#DDD6FE] text-[#5B2C91]'
+                              : 'bg-[#F3F4F6] text-[#374151]'
+                          }`}
+                        >
+                          {a.statusAfter}
+                        </span>
+                      </div>
+                      <div className="text-[13px] font-semibold text-[#111827]">
+                        {a.title}
+                        {a.detail ? ` — ${a.detail}` : ''}
+                      </div>
+                      {a.actorName && (
+                        <div className="text-[11px] text-[#6B7280] mt-0.5">Oleh: {a.actorName}</div>
+                      )}
+                      {a.remarks && <p className="text-[12px] text-[#4B5563] mt-1">{a.remarks}</p>}
+                      {a.nextActionDate && (
+                        <div className="text-[11px] text-[#6B7280] mt-1">
+                          Next action: {formatDateID(a.nextActionDate)}
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-[12px] font-semibold text-[#111827] truncate">{a.visitPhotoName}</div>
-                          {a.visitPhotoPath ? (
+                      )}
+                      {photoUrls.length > 0 && (
+                        <div className="mt-2 space-y-1.5">
+                          {photoUrls.map((url, pIdx) => (
+                            <div
+                              key={url}
+                              className="p-2.5 rounded-lg bg-[#FAFAFC] border border-[#E5E7EB] flex items-center justify-between gap-2.5"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <img
+                                  src={url}
+                                  alt={a.visitPhotoName || `Foto Bukti Visit ${pIdx + 1}`}
+                                  className="w-10 h-10 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-[12px] font-semibold text-[#111827] truncate">
+                                    {photoUrls.length === 1
+                                      ? a.visitPhotoName || 'Foto Bukti Visit'
+                                      : `Foto Bukti Visit #${pIdx + 1}`}
+                                  </div>
+                                  <a
+                                    href={url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-[11px] font-medium text-[#5B2C91] hover:underline inline-flex items-center gap-1"
+                                  >
+                                    <span>Lihat foto penuh</span>
+                                    <ExternalLink className="w-3 h-3 shrink-0" />
+                                  </a>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {(() => {
+                        const hasCoords =
+                          a.visitLat !== null &&
+                          a.visitLat !== undefined &&
+                          a.visitLng !== null &&
+                          a.visitLng !== undefined;
+                        const hasAddress = Boolean(a.visitLocation && a.visitLocation.trim());
+                        if (!hasCoords && !hasAddress) return null;
+                        const cleanLabel = sanitizeVisitLocation(a.visitLocation);
+                        const mapsUrl = hasCoords
+                          ? `https://www.google.com/maps?q=${a.visitLat},${a.visitLng}`
+                          : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                              a.visitLocation!.trim()
+                            )}`;
+                        return (
+                          <div className="mt-2 p-2 rounded-lg bg-[#FAF8FD] border border-[#EDE9FE] flex items-start justify-between gap-2 text-[11px]">
+                            <div className="flex items-start gap-1.5 text-[#374151] min-w-0">
+                              <MapPin className="w-3.5 h-3.5 text-[#5B2C91] shrink-0 mt-0.5" />
+                              <span className="break-words font-medium leading-snug">{cleanLabel}</span>
+                            </div>
                             <a
-                              href={a.visitPhotoPath}
+                              href={mapsUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-[11px] text-[#5B2C91] hover:underline"
+                              className="text-[11px] font-semibold text-[#5B2C91] hover:underline inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
                             >
-                              Lihat foto penuh ↗
+                              <span>Google Maps</span>
+                              <ExternalLink className="w-3 h-3 shrink-0" />
                             </a>
-                          ) : (
-                            <span className="text-[11px] text-[#6B7280]">Foto Bukti Visit (Asli)</span>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                    {a.visitLocation && (
-                      <div className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-[#5B2C91]">
-                        <MapPin className="w-3.5 h-3.5 shrink-0" />
-                        {a.visitLat && a.visitLng ? (
-                          <a
-                            href={`https://www.google.com/maps?q=${a.visitLat},${a.visitLng}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="hover:underline inline-flex items-center gap-1"
-                          >
-                            <span>{a.visitLocation}</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        ) : (
-                          <span>{a.visitLocation}</span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
 
           {/* 4. Leads Comment */}
           <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
-            <div className="h-[48px] px-5 border-b border-[#F3F4F6] flex items-center gap-2">
+            <div className="h-[48px] px-4 lg:px-5 border-b border-[#F3F4F6] flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-[#5B2C91]" />
               <span className="text-[11px] font-bold tracking-wide text-[#111827]">4. LEADS COMMENT</span>
             </div>
-            <div className="p-5 space-y-3">
+            <div className="p-4 lg:p-5 space-y-3">
               <form onSubmit={handleComment} className="space-y-2.5">
                 <textarea
                   rows={2}
@@ -567,24 +937,29 @@ export function LeadDetailPage({ leadId, onBack }: { leadId: number; onBack: () 
                 />
                 <button
                   type="submit"
-                  className="w-full h-[38px] rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1.5"
+                  disabled={sendingComment || !commentText.trim()}
+                  className="w-full h-[38px] rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 transition-colors"
                 >
-                  <Send className="w-3.5 h-3.5" /> Kirim Komentar
+                  <Send className="w-3.5 h-3.5" /> {sendingComment ? 'Mengirim...' : 'Kirim Komentar'}
                 </button>
               </form>
 
               <div className="space-y-2">
-                {comments.map((c) => (
-                  <div key={c.leadCommentId} className="p-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-[#111827]">
-                        {c.authorName} · {c.authorRole}
-                      </span>
-                      <span className="text-[#9CA3AF]">{formatDateTimeID(c.createdAt)}</span>
+                {comments.length === 0 ? (
+                  <div className="text-[12px] text-[#9CA3AF] text-center py-2">Belum ada komentar coaching.</div>
+                ) : (
+                  comments.map((c) => (
+                    <div key={c.leadCommentId} className="p-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-[#111827] truncate">
+                          {c.authorName} · {c.authorRole}
+                        </span>
+                        <span className="text-[#9CA3AF] shrink-0">{formatDateTimeID(c.createdAt)}</span>
+                      </div>
+                      <p className="text-[12px] text-[#4B5563]">{c.commentText}</p>
                     </div>
-                    <p className="text-[12px] text-[#4B5563]">{c.commentText}</p>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>

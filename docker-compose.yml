@@ -2,11 +2,13 @@ name: mdirectv1
 services:
   db:
     image: postgres:16-alpine
+    container_name: mdirect-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-mdirectv1}
       POSTGRES_USER: ${POSTGRES_USER:-mdirect}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mdirect_local_2026}
+      MDIRECT_DEMO_PASSWORD: ${MDIRECT_DEMO_PASSWORD:-010101}
       TZ: Asia/Jakarta
       PGTZ: Asia/Jakarta
     command: ["postgres", "-c", "timezone=Asia/Jakarta"]
@@ -16,6 +18,7 @@ services:
       - schema36_data:/var/lib/postgresql/data
       - ./database:/opt/mdirect:ro
       - ./database/bootstrap.sql:/docker-entrypoint-initdb.d/00-bootstrap.sql:ro
+      - ./database/seed_demo.sql:/docker-entrypoint-initdb.d/01-seed-demo.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\" && psql -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\" -Atqc \"SELECT 'public.user_targets'::regclass\" >/dev/null"]
       interval: 5s
@@ -23,5 +26,38 @@ services:
       retries: 30
       start_period: 10s
 
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: mdirect-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-mdirectv1}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-mdirect}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-mdirect_local_2026}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-BankMuamalatMDirectSecretKey2026ForHS256SigningMin32Bytes!}
+      APP_UPLOAD_DIR: /app/uploads
+      TZ: Asia/Jakarta
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    volumes:
+      - uploads:/app/uploads
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: mdirect-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+
 volumes:
   schema36_data:
+  uploads:

@@ -3,14 +3,14 @@ server:
 
 spring:
   application:
-    name: mdirect-ddnm
+    name: mdirect-api
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/mdirect_ddnm}
-    username: ${SPRING_DATASOURCE_USERNAME:postgres}
-    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5434/mdirectv1}
+    username: ${SPRING_DATASOURCE_USERNAME:mdirect}
+    password: ${SPRING_DATASOURCE_PASSWORD:mdirect_local_2026}
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: none
     open-in-view: false
     properties:
       hibernate:
@@ -19,11 +19,10 @@ spring:
   servlet:
     multipart:
       max-file-size: 6MB
-      max-request-size: 8MB
+      max-request-size: 12MB
 
 app:
   jwt:
-    secret: ${APP_JWT_SECRET:BankMuamalatMDirectDDNMSecretKey2026ForHS256SigningMin32Bytes!}
+    secret: ${APP_JWT_SECRET:BankMuamalatMDirectSecretKey2026ForHS256SigningMin32Bytes!}
     expiration-ms: 43200000
   upload-dir: ${APP_UPLOAD_DIR:./uploads}
-

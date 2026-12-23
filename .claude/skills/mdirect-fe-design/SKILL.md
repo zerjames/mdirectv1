@@ -41,3 +41,4 @@ Before reporting done:
 1. Export/render preview PNGs for every modified page (both Desktop and Mobile).
 2. Visually inspect the PNGs for text truncation, column overlap, or alignment issues.
 3. Provide a clear visual summary + exact component specs so `mdirect-fe-coder` can implement cleanly in React.
+
