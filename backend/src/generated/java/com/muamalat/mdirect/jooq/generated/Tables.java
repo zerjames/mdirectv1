@@ -26,7 +26,6 @@ import com.muamalat.mdirect.jooq.generated.tables.LeaveStatuses;
 import com.muamalat.mdirect.jooq.generated.tables.LeaveTypes;
 import com.muamalat.mdirect.jooq.generated.tables.Logins;
 import com.muamalat.mdirect.jooq.generated.tables.OrganizationUnits;
-import com.muamalat.mdirect.jooq.generated.tables.PgpArmorHeaders;
 import com.muamalat.mdirect.jooq.generated.tables.Positions;
 import com.muamalat.mdirect.jooq.generated.tables.Products;
 import com.muamalat.mdirect.jooq.generated.tables.Roles;
@@ -40,11 +39,6 @@ import com.muamalat.mdirect.jooq.generated.tables.UserRoles;
 import com.muamalat.mdirect.jooq.generated.tables.UserTargets;
 import com.muamalat.mdirect.jooq.generated.tables.Users;
 import com.muamalat.mdirect.jooq.generated.tables.WorkModes;
-
-import org.jooq.Configuration;
-import org.jooq.Field;
-import org.jooq.Record;
-import org.jooq.Result;
 
 
 /**
@@ -162,45 +156,6 @@ public class Tables {
      * The table <code>public.organization_units</code>.
      */
     public static final OrganizationUnits ORGANIZATION_UNITS = OrganizationUnits.ORGANIZATION_UNITS;
-
-    /**
-     * The table <code>public.pgp_armor_headers</code>.
-     */
-    public static final PgpArmorHeaders PGP_ARMOR_HEADERS = PgpArmorHeaders.PGP_ARMOR_HEADERS;
-
-    /**
-     * Call <code>public.pgp_armor_headers</code>.
-     */
-    public static Result<Record> PGP_ARMOR_HEADERS(
-          Configuration configuration
-        , String __1
-    ) {
-        return configuration.dsl().selectFrom(com.muamalat.mdirect.jooq.generated.tables.PgpArmorHeaders.PGP_ARMOR_HEADERS.call(
-              __1
-        )).fetch();
-    }
-
-    /**
-     * Get <code>public.pgp_armor_headers</code> as a table.
-     */
-    public static PgpArmorHeaders PGP_ARMOR_HEADERS(
-          String __1
-    ) {
-        return com.muamalat.mdirect.jooq.generated.tables.PgpArmorHeaders.PGP_ARMOR_HEADERS.call(
-            __1
-        );
-    }
-
-    /**
-     * Get <code>public.pgp_armor_headers</code> as a table.
-     */
-    public static PgpArmorHeaders PGP_ARMOR_HEADERS(
-          Field<String> __1
-    ) {
-        return com.muamalat.mdirect.jooq.generated.tables.PgpArmorHeaders.PGP_ARMOR_HEADERS.call(
-            __1
-        );
-    }
 
     /**
      * The table <code>public.positions</code>.

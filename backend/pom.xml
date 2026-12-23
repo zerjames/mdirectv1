@@ -132,7 +132,7 @@
                         <url>${env.JOOQ_URL}</url><user>${env.JOOQ_USER}</user><password>${env.JOOQ_PASSWORD}</password>
                     </jdbc>
                     <generator>
-                        <database><name>org.jooq.meta.postgres.PostgresDatabase</name><inputSchema>public</inputSchema><excludes>flyway_schema_history</excludes></database>
+                        <database><name>org.jooq.meta.postgres.PostgresDatabase</name><inputSchema>public</inputSchema><excludes>flyway_schema_history|pgp_armor_headers</excludes></database>
                         <generate><records>false</records><pojos>false</pojos><daos>false</daos><routines>false</routines><generatedAnnotationDate>false</generatedAnnotationDate></generate>
                         <target><packageName>com.muamalat.mdirect.jooq.generated</packageName><directory>src/generated/java</directory></target>
                     </generator>
