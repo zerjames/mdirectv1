@@ -9,7 +9,6 @@ RUN mvn clean package -DskipTests -B
 # Runtime Stage
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-RUN mkdir -p /app/uploads
 COPY --from=build /app/target/*.jar app.jar
 EXPOSE 8080
 ENTRYPOINT ["java", "-Duser.timezone=Asia/Jakarta", "-jar", "app.jar"]

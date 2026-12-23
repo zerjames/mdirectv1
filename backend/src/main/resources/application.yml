@@ -7,15 +7,9 @@ spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5434/mdirectv1}
     username: ${SPRING_DATASOURCE_USERNAME:mdirect}
-    password: ${SPRING_DATASOURCE_PASSWORD:mdirect_local_2026}
-  jpa:
-    hibernate:
-      ddl-auto: none
-    open-in-view: false
-    properties:
-      hibernate:
-        jdbc:
-          time_zone: Asia/Jakarta
+    password: ${SPRING_DATASOURCE_PASSWORD}
+  jooq:
+    sql-dialect: POSTGRES
   servlet:
     multipart:
       max-file-size: 6MB
@@ -23,6 +17,17 @@ spring:
 
 app:
   jwt:
-    secret: ${APP_JWT_SECRET:BankMuamalatMDirectSecretKey2026ForHS256SigningMin32Bytes!}
+    secret: ${APP_JWT_SECRET}
     expiration-ms: 43200000
-  upload-dir: ${APP_UPLOAD_DIR:./uploads}
+  storage:
+    endpoint: ${MINIO_ENDPOINT:http://127.0.0.1:9010}
+    public-endpoint: ${MINIO_PUBLIC_ENDPOINT:http://127.0.0.1:9010}
+    access-key: ${MINIO_ACCESS_KEY}
+    secret-key: ${MINIO_SECRET_KEY}
+    bucket: ${MINIO_BUCKET:mdirect-media}
+    presigned-url-ttl: 15m
+    max-file-size: 6291456
+  jobs:
+    expiry:
+      enabled: ${LEAD_EXPIRY_JOB_ENABLED:true}
+      fixed-delay: 300000

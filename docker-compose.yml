@@ -1,6 +1,7 @@
 name: mdirectv1
 services:
   db:
+    profiles: ["local-db"]
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -23,11 +24,8 @@ services:
 
   flyway:
     image: flyway/flyway:11.20.0-alpine
-    depends_on:
-      db:
-        condition: service_healthy
     environment:
-      FLYWAY_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-mdirectv1}
+      FLYWAY_URL: jdbc:postgresql://${POSTGRES_HOST:?Set POSTGRES_HOST in .env}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-mdirectv1}
       FLYWAY_USER: ${POSTGRES_USER:-mdirect}
       FLYWAY_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       FLYWAY_DEFAULT_SCHEMA: public
@@ -37,7 +35,7 @@ services:
       FLYWAY_CONNECT_RETRIES: "30"
       FLYWAY_VALIDATE_MIGRATION_NAMING: "true"
     volumes:
-      - ./database/migrations:/flyway/sql:ro
+      - ./backend/src/main/resources/db/migration:/flyway/sql:ro
     command: ["migrate"]
 
   seed:
@@ -47,14 +45,43 @@ services:
       flyway:
         condition: service_completed_successfully
     environment:
-      PGHOST: db
+      PGHOST: ${POSTGRES_HOST:?Set POSTGRES_HOST in .env}
+      PGPORT: ${POSTGRES_PORT:-5432}
       PGDATABASE: ${POSTGRES_DB:-mdirectv1}
       PGUSER: ${POSTGRES_USER:-mdirect}
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
-      - ./database/init_seed.sql:/seed/init_seed.sql:ro
+      - ./backend/src/main/resources/db/seed/init_seed.sql:/seed/init_seed.sql:ro
     entrypoint: ["psql"]
     command: ["-X", "-v", "ON_ERROR_STOP=1", "-f", "/seed/init_seed.sql"]
+
+  codegen:
+    profiles: ["tools"]
+    image: maven:3.9-amazoncorretto-21-alpine
+    depends_on:
+      flyway:
+        condition: service_completed_successfully
+    working_dir: /workspace/backend
+    environment:
+      JOOQ_URL: jdbc:postgresql://${POSTGRES_HOST:?Set POSTGRES_HOST in .env}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-mdirectv1}
+      JOOQ_USER: ${POSTGRES_USER:-mdirect}
+      JOOQ_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ./backend:/workspace/backend
+      - maven_cache:/root/.m2
+    command: ["mvn", "-B", "-Pjooq-codegen", "generate-sources"]
+
+  checks:
+    profiles: ["tools"]
+    image: maven:3.9-amazoncorretto-21-alpine
+    working_dir: /workspace/backend
+    environment:
+      TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+    volumes:
+      - ./backend:/workspace/backend
+      - maven_cache:/root/.m2
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: ["mvn", "-B", "-ntp", "-Pintegration-tests", "clean", "verify"]
 
   minio:
     image: bitnamilegacy/minio:latest
@@ -90,17 +117,21 @@ services:
     depends_on:
       flyway:
         condition: service_completed_successfully
+      minio:
+        condition: service_healthy
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-mdirectv1}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://${POSTGRES_HOST:?Set POSTGRES_HOST in .env}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-mdirectv1}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-mdirect}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       APP_JWT_SECRET: ${APP_JWT_SECRET:-}
-      APP_UPLOAD_DIR: /app/uploads
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://127.0.0.1:9010}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-mdirect-admin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      MINIO_BUCKET: ${MINIO_BUCKET:-mdirect-media}
       TZ: Asia/Jakarta
     ports:
       - "${BACKEND_PORT:-8080}:8080"
-    volumes:
-      - uploads:/app/uploads
 
   frontend:
     profiles: ["app"]
@@ -117,4 +148,4 @@ services:
 volumes:
   schema36_data:
   minio_data:
-  uploads:
+  maven_cache:

@@ -1,0 +1,47 @@
+package com.muamalat.mdirect.model.lead;
+
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+
+public record LeadView(
+    UUID leadId,
+    UUID customerId,
+    String referenceNo,
+    String clientName,
+    String customerCategory,
+    String customerCategoryCode,
+    String leadsType,
+    String leadTypeCode,
+    String segment,
+    String segmentCode,
+    String product,
+    String productCode,
+    UUID unitId,
+    String unitCode,
+    String unitName,
+    String unitRegion,
+    BigDecimal amount,
+    String currencyCode,
+    String status,
+    String statusClassCode,
+    String statusCode,
+    String statusName,
+    LocalDate dueDate,
+    LocalDate expiredDate,
+    Instant closedAt,
+    String remarks,
+    UUID ownerUserId,
+    String ownerSalesAccount,
+    String ownerName,
+    boolean actionedToday,
+    String lastVisitLocation,
+    Double lastVisitLat,
+    Double lastVisitLng,
+    String lastActivitySummary,
+    int photoCount,
+    int commentCount,
+    String closedResult,
+    Instant createdAt,
+    boolean isOverdue,
+    boolean isClosedBySystem) {}
