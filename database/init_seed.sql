@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Initial master data only. Existing values and activation choices are preserved.
 INSERT INTO status_classes (code, name) VALUES
     ('OPEN', 'Open'),
@@ -99,3 +101,5 @@ INSERT INTO products (code, name) VALUES
     ('SUNLIFE_AMANAH_PRO', 'Sunlife Asuransi Salam Hijrah Amanah Pro'),
     ('SUNLIFE_PROTEKSI', 'Sunlife Asuransi Salam Hijrah Proteksi')
 ON CONFLICT (code) DO NOTHING;
+
+COMMIT;

@@ -1,6 +1,6 @@
 # M-Direct database
 
-PostgreSQL 16, Flyway, dan MinIO. SQL dalam `database/migrations/` menjadi sumber kebenaran: V1 skema awal, V2 menghapus sumber lead yang redundan, V3 seed master dan 50 produk. Hasil akhir: 35 tabel aplikasi dan `flyway_schema_history`. Instalasi baru tidak membuat akun atau transaksi demo; data existing tetap dipertahankan.
+PostgreSQL 16, Flyway, dan MinIO. `database/migrations/V1__initial_schema.sql` berisi skema final: 35 tabel aplikasi tanpa `lead_sources`/`source_id`. Flyway mencatat versinya di `flyway_schema_history`. Instalasi baru tidak membuat akun atau transaksi demo; data existing tetap dipertahankan.
 
 ## Jalankan
 
@@ -13,13 +13,19 @@ docker compose run --rm flyway validate
 docker compose run --rm flyway info
 ```
 
-Database existing tanpa histori Flyway harus diperiksa sesuai skema V1 terlebih dahulu, lalu jalankan **sekali** sebelum `migrate`:
+Seed master dan 50 produk bersifat opsional, terpisah dari migration, dan aman diulang tanpa menimpa data existing:
+
+```powershell
+docker compose run --rm seed
+```
+
+Database existing tanpa histori Flyway harus disesuaikan dan diperiksa cocok dengan skema V1 final terlebih dahulu, lalu jalankan **sekali** sebelum `migrate`:
 
 ```powershell
 docker compose run --rm flyway -baselineVersion=1 baseline
 ```
 
-Jangan baseline database kosong atau skema yang belum cocok. Baseline otomatis dan `clean` dinonaktifkan. Migration yang sudah diterapkan tidak diedit; perubahan berikutnya memakai file `V4__nama_perubahan.sql`, dan seterusnya. Seed mengikuti migration, tidak dijalankan ulang pada startup.
+Jangan baseline database kosong atau skema yang belum cocok. Baseline otomatis dan `clean` dinonaktifkan. Migration yang sudah diterapkan tidak diedit; perubahan berikutnya memakai file `V2__nama_perubahan.sql`, dan seterusnya. Seed hanya dijalankan melalui command di atas, bukan pada startup biasa.
 
 | Layanan | Akses |
 |---|---|

@@ -1,4 +1,4 @@
--- Existing PostgreSQL schema before adoption of Flyway.
+-- Initial PostgreSQL schema: 35 application tables.
 SET search_path = public;
 
 CREATE TABLE organization_units (
@@ -138,17 +138,6 @@ CREATE TABLE lead_types (
     UNIQUE (code)
 );
 
-CREATE TABLE lead_sources (
-    id uuid NOT NULL DEFAULT gen_random_uuid(),
-    code varchar(80) NOT NULL,
-    name varchar(200) NOT NULL,
-    is_active boolean NOT NULL DEFAULT TRUE,
-    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT lead_sources_pkey PRIMARY KEY (id),
-    UNIQUE (code)
-);
-
 CREATE TABLE status_classes (
     id uuid NOT NULL DEFAULT gen_random_uuid(),
     code varchar(80) NOT NULL,
@@ -219,7 +208,6 @@ CREATE TABLE leads (
     product_id uuid NOT NULL,
     organization_unit_id uuid NOT NULL,
     lead_type_id uuid NOT NULL,
-    source_id uuid NOT NULL,
     created_by uuid,
     assigned_to_user_id uuid NOT NULL,
     current_status_id uuid NOT NULL,
@@ -450,7 +438,6 @@ ALTER TABLE leads ADD CONSTRAINT fk_leads_segment_id FOREIGN KEY (segment_id) RE
 ALTER TABLE leads ADD CONSTRAINT fk_leads_product_id FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE RESTRICT;
 ALTER TABLE leads ADD CONSTRAINT fk_leads_organization_unit_id FOREIGN KEY (organization_unit_id) REFERENCES organization_units (id) ON DELETE RESTRICT;
 ALTER TABLE leads ADD CONSTRAINT fk_leads_lead_type_id FOREIGN KEY (lead_type_id) REFERENCES lead_types (id) ON DELETE RESTRICT;
-ALTER TABLE leads ADD CONSTRAINT fk_leads_source_id FOREIGN KEY (source_id) REFERENCES lead_sources (id) ON DELETE RESTRICT;
 ALTER TABLE leads ADD CONSTRAINT fk_leads_created_by FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE RESTRICT;
 ALTER TABLE leads ADD CONSTRAINT fk_leads_assigned_to_user_id FOREIGN KEY (assigned_to_user_id) REFERENCES users (id) ON DELETE RESTRICT;
 ALTER TABLE leads ADD CONSTRAINT fk_leads_current_status_id FOREIGN KEY (current_status_id) REFERENCES statuses (id) ON DELETE RESTRICT;
