@@ -2,13 +2,11 @@ name: mdirectv1
 services:
   db:
     image: postgres:16-alpine
-    container_name: mdirect-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-mdirectv1}
       POSTGRES_USER: ${POSTGRES_USER:-mdirect}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mdirect_local_2026}
-      MDIRECT_DEMO_PASSWORD: ${MDIRECT_DEMO_PASSWORD:-010101}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       TZ: Asia/Jakarta
       PGTZ: Asia/Jakarta
     command: ["postgres", "-c", "timezone=Asia/Jakarta"]
@@ -16,30 +14,71 @@ services:
       - "127.0.0.1:${DB_PORT:-5434}:5432"
     volumes:
       - schema36_data:/var/lib/postgresql/data
-      - ./database:/opt/mdirect:ro
-      - ./database/bootstrap.sql:/docker-entrypoint-initdb.d/00-bootstrap.sql:ro
-      - ./database/seed_demo.sql:/docker-entrypoint-initdb.d/01-seed-demo.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\" && psql -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\" -Atqc \"SELECT 'public.user_targets'::regclass\" >/dev/null"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 5s
       retries: 30
       start_period: 10s
 
+  flyway:
+    image: flyway/flyway:11.20.0-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-mdirectv1}
+      FLYWAY_USER: ${POSTGRES_USER:-mdirect}
+      FLYWAY_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      FLYWAY_DEFAULT_SCHEMA: public
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_BASELINE_ON_MIGRATE: "false"
+      FLYWAY_CLEAN_DISABLED: "true"
+      FLYWAY_CONNECT_RETRIES: "30"
+      FLYWAY_VALIDATE_MIGRATION_NAMING: "true"
+    volumes:
+      - ./database/migrations:/flyway/sql:ro
+    command: ["migrate"]
+
+  minio:
+    image: bitnamilegacy/minio:latest
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-mdirect-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      MINIO_DEFAULT_BUCKETS: ${MINIO_BUCKET:-mdirect-media}:none
+      MINIO_BROWSER: "on"
+      MINIO_BROWSER_REDIRECT_URL: http://127.0.0.1:${MINIO_CONSOLE_PORT:-9011}
+      TZ: Asia/Jakarta
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-9010}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9011}:9001"
+    volumes:
+      - minio_data:/bitnami/minio/data
+    healthcheck:
+      # Bucket initialization starts a temporary server before the final process.
+      test: ["CMD-SHELL", "grep -qx minio /proc/1/comm && curl --fail --silent http://127.0.0.1:9000/minio/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
   backend:
+    profiles: ["app"]
     build:
       context: ./backend
       dockerfile: Dockerfile
     container_name: mdirect-backend
     restart: unless-stopped
     depends_on:
-      db:
-        condition: service_healthy
+      flyway:
+        condition: service_completed_successfully
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-mdirectv1}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-mdirect}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-mdirect_local_2026}
-      APP_JWT_SECRET: ${APP_JWT_SECRET:-BankMuamalatMDirectSecretKey2026ForHS256SigningMin32Bytes!}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-}
       APP_UPLOAD_DIR: /app/uploads
       TZ: Asia/Jakarta
     ports:
@@ -48,6 +87,7 @@ services:
       - uploads:/app/uploads
 
   frontend:
+    profiles: ["app"]
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -60,4 +100,5 @@ services:
 
 volumes:
   schema36_data:
+  minio_data:
   uploads:
