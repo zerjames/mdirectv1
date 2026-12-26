@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>M|Direct — Prototype Interaktif Semua Halaman (Executive Corporate Banking)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #ECEEF2;
+      color: #111827;
+      -webkit-font-smoothing: antialiased;
+      padding: 18px;
+    }
+    .page-wrap { max-width: 1260px; margin: 0 auto; }
+
+    /* Top Segmented Switcher (Swiss Craft Style) */
+    .ctrl {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 14px;
+    }
+    .seg {
+      display: inline-flex; flex-wrap: wrap; gap: 3px;
+      background: #FFFFFF; padding: 4px; border-radius: 10px;
+      border: 1px solid #D9DDE3; box-shadow: 0 1px 3px rgba(17,24,39,0.04);
+    }
+    .seg-btn {
+      border: none; background: transparent; color: #4B5563;
+      font-family: inherit; font-size: 12px; font-weight: 600;
+      padding: 7px 12px; border-radius: 7px; cursor: pointer;
+      transition: all 0.15s;
+    }
+    .seg-btn:hover { background: #F3F4F6; color: #111827; }
+    .seg-btn.on { background: #5B2C91; color: #FFFFFF; }
+    .hint { font-size: 12px; color: #6B7280; font-weight: 500; }
+
+    .view { display: none; }
+    .view.on { display: block; }
+
+    /* Shared Executive Banking Tokens */
+    .tabular { font-variant-numeric: tabular-nums; }
+    .dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+    .btn-pri {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      background: #5B2C91; color: #FFFFFF; border: none; border-radius: 8px;
+      padding: 9px 15px; font-family: inherit; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; white-space: nowrap; transition: background 0.15s;
+    }
+    .btn-pri:hover { background: #4A1E7A; }
+    .btn-danger {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      background: #DC2626; color: #FFFFFF; border: none; border-radius: 8px;
+      padding: 8px 14px; font-family: inherit; font-size: 12px; font-weight: 600;
+      cursor: pointer; white-space: nowrap;
+    }
+    .btn-danger:hover { background: #B91C1C; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+      border: 1px solid #DDD6FE; background: #FAF8FD; color: #5B2C91;
+    }
+    .pill-gold { background: #FEF9EC; border-color: #C59B48; color: #8C6414; }
+    .pill-ok { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
+    .pill-red { background: #FEF2F2; border-color: #FECACA; color: #DC2626; }
+    .pill-gray { background: #F3F4F6; border-color: #D1D5DB; color: #4B5563; }
+
+    /* Desktop Portal Shell */
+    .shell {
+      display: grid; grid-template-columns: 232px 1fr;
+      background: #F7F8FA; border: 1px solid #D9DDE3; border-radius: 14px;
+      overflow: hidden; min-height: 620px;
+      box-shadow: 0 12px 32px rgba(17,24,39,0.08);
+    }
+    @media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .sb { display: none; } }
+
+    .sb {
+      background: #2D124D; color: #E9D5FF; display: flex; flex-direction: column;
+      padding: 18px 12px;
+    }
+    .sb-brand { padding: 4px 10px 16px; border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 14px; }
+    .sb-brand strong { color: #FFFFFF; font-size: 17px; letter-spacing: 0.2px; display: block; }
+    .sb-brand span { font-size: 10px; color: #C59B48; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+    .sb-user {
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px; padding: 10px 12px; margin-bottom: 16px;
+    }
+    .sb-user .name { color: #FFFFFF; font-size: 12.5px; font-weight: 700; }
+    .sb-user .role { font-size: 11px; color: #C4B5FD; margin-top: 2px; }
+    .sb-sec { font-size: 10px; font-weight: 700; color: #A78BFA; letter-spacing: 0.9px; text-transform: uppercase; padding: 8px 10px 4px; }
+    .sb-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 9px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 500;
+      color: #DDD6FE; margin-bottom: 2px; cursor: pointer;
+    }
+    .sb-item.on {
+      background: #4A1E7A; color: #FFFFFF; font-weight: 600;
+      border-left: 3px solid #C59B48; padding-left: 9px;
+    }
+    .sb-foot { margin-top: auto; padding: 12px 10px 0; border-top: 1px solid rgba(255,255,255,0.1); font-size: 11px; color: #C4B5FD; display: flex; justify-content: space-between; }
+
+    .main { display: flex; flex-direction: column; min-width: 0; }
+    .hdr {
+      background: #FFFFFF; border-bottom: 1px solid #E5E7EB;
+      padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .hdr h2 { font-size: 18px; font-weight: 800; color: #111827; }
+    .hdr p { font-size: 12px; color: #6B7280; margin-top: 1px; }
+    .hdr-right { display: flex; align-items: center; gap: 10px; }
+    .user-chip {
+      font-size: 12px; font-weight: 600; color: #374151;
+      background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 8px; padding: 7px 11px;
+    }
+    .content { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+
+    .card { background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 11px; padding: 16px; }
+    .kpi4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    @media (max-width: 960px) { .kpi4 { grid-template-columns: repeat(2, 1fr); } }
+    .kpi-lbl { font-size: 11.5px; color: #6B7280; font-weight: 500; }
+    .kpi-val { font-size: 22px; font-weight: 800; color: #111827; margin-top: 4px; }
+    .kpi-sub { font-size: 11px; color: #6B7280; margin-top: 4px; }
+
+    /* Check-in Sheet */
+    .sheet-stage {
+      background: #E5E7EB; border-radius: 14px; padding: 36px 16px;
+      display: flex; justify-content: center; align-items: center; min-height: 540px;
+    }
+    .sheet {
+      width: 100%; max-width: 460px; background: #FFFFFF;
+      border: 1px solid #D9DDE3; border-radius: 12px; overflow: hidden;
+      box-shadow: 0 20px 44px rgba(17,24,39,0.12);
+    }
+    .accent-bar { display: flex; height: 3px; }
+    .accent-bar .l { flex: 1; background: #2D124D; }
+    .accent-bar .r { width: 88px; background: #C59B48; }
+    .sheet-in { padding: 22px 24px 24px; }
+    .radio-box { border: 1px solid #E5E7EB; border-radius: 10px; overflow: hidden; margin: 16px 0; }
+    .r-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 13px 14px; border-bottom: 1px solid #F1F3F5; cursor: pointer;
+    }
+    .r-row:last-child { border-bottom: none; }
+    .r-row.sel { background: #FAF8FD; }
+    .r-circle {
+      width: 18px; height: 18px; border-radius: 999px; border: 2px solid #D1D5DB;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .r-row.sel .r-circle { border-color: #5B2C91; }
+    .r-row.sel .r-circle::after { content: ''; width: 8px; height: 8px; border-radius: 999px; background: #5B2C91; }
+
+    /* Kanban */
+    .kanban { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    @media (max-width: 900px) { .kanban { grid-template-columns: 1fr; } }
+    .k-col { background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 10px; padding: 12px; }
+    .k-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid #F3F4F6; font-size: 12.5px; font-weight: 700; }
+    .k-card { border: 1px solid #E5E7EB; border-radius: 9px; padding: 11px; margin-bottom: 9px; background: #FFFFFF; }
+    .k-card.vip { background: #FFFDF7; border-color: #E7C983; }
+
+    /* Map */
+    .map-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 14px; }
+    @media (max-width: 900px) { .map-grid { grid-template-columns: 1fr; } }
+    .map-canvas {
+      height: 290px; border-radius: 10px; border: 1px solid #CBD5E1;
+      background: linear-gradient(135deg, #EEF2F6 0%, #E2E8F0 100%);
+      position: relative; overflow: hidden;
+    }
+    .pin {
+      position: absolute; background: #5B2C91; color: #FFFFFF;
+      font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+      border: 2px solid #FFFFFF; box-shadow: 0 3px 10px rgba(0,0,0,0.22);
+      cursor: pointer; transition: transform 0.15s;
+    }
+    .pin:hover, .pin.sel { transform: scale(1.1); }
+    .pin.gold { background: #C59B48; }
+
+    /* Mobile Frame */
+    .mob-stage { display: flex; justify-content: center; padding: 12px 0; }
+    .phone {
+      width: 390px; max-width: 100%; background: #F7F8FA;
+      border: 8px solid #1F2937; border-radius: 30px; overflow: hidden;
+      box-shadow: 0 22px 48px rgba(17,24,39,0.22);
+    }
+    .p-top { background: #FFFFFF; padding: 14px 16px; border-bottom: 1px solid #E5E7EB; display: flex; justify-content: space-between; align-items: center; }
+    .p-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .p-nav { background: #FFFFFF; border-top: 1px solid #E5E7EB; display: grid; grid-template-columns: repeat(4, 1fr); padding: 10px 6px; text-align: center; font-size: 11px; font-weight: 600; color: #6B7280; }
+    .p-nav .on { color: #5B2C91; }
+
+    /* Form inputs */
+    .in-lbl { font-size: 11.5px; font-weight: 600; color: #374151; margin-bottom: 4px; display: block; }
+    .in-box {
+      width: 100%; border: 1px solid #D1D5DB; border-radius: 8px;
+      padding: 9px 11px; font-family: inherit; font-size: 12.5px; background: #FFFFFF; color: #111827;
+    }
+    .tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .tbl th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #6B7280; padding: 9px 10px; border-bottom: 1px solid #E5E7EB; }
+    .tbl td { padding: 10px; border-bottom: 1px solid #F3F4F6; }
+  </style>
+</head>
+<body>
+<div class="page-wrap">
+  <div class="ctrl">
+    <div class="seg" id="seg">
+      <button class="seg-btn on" data-v="checkin">1. Check-In Pagi</button>
+      <button class="seg-btn" data-v="dash-rm">2. Dashboard RM</button>
+      <button class="seg-btn" data-v="kanban">3. My Leads Kanban</button>
+      <button class="seg-btn" data-v="spv-map">4. Dashboard SPV + Peta</button>
+      <button class="seg-btn" data-v="oper">5. Oper Lead antar RM</button>
+      <button class="seg-btn" data-v="cuti">6. Pengajuan Cuti</button>
+      <button class="seg-btn" data-v="mobile">7. Tampilan HP (35+)</button>
+    </div>
+    <div class="hint">Klik tab di atas &amp; coba klik elemen interaktif di dalam layar</div>
+  </div>
+
+  <!-- 1. CHECK-IN PAGI -->
+  <div class="view on" id="v-checkin">
+    <div class="sheet-stage">
+      <div class="sheet">
+        <div class="accent-bar"><div class="l"></div><div class="r"></div></div>
+        <div class="sheet-in">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+            <div>
+              <div style="font-size:10.5px;font-weight:600;color:#6B7280;letter-spacing:0.8px;text-transform:uppercase;">Selasa · 22 Desember 2026</div>
+              <div style="font-size:18px;font-weight:700;color:#111827;margin-top:3px;">Selamat pagi, Demo Sales Satu</div>
+            </div>
+            <div style="text-align:right;">
+              <div class="tabular" style="font-size:24px;font-weight:700;line-height:1;">08:15</div>
+              <div style="font-size:11px;color:#6B7280;margin-top:2px;">WIB</div>
+            </div>
+          </div>
+          <div class="radio-box" id="ciRadios">
+            <div class="r-row sel" data-mode="WFO">
+              <div style="display:flex;align-items:center;gap:11px;">
+                <div class="r-circle"></div>
+                <div><div style="font-size:13px;font-weight:700;">WFO — Kantor Cabang</div><div style="font-size:11.5px;color:#6B7280;">Bekerja dari kantor cabang Bank Muamalat</div></div>
+              </div>
+              <span style="font-size:11.5px;font-weight:600;color:#5B2C91;">Target 2</span>
+            </div>
+            <div class="r-row" data-mode="WFH">
+              <div style="display:flex;align-items:center;gap:11px;">
+                <div class="r-circle"></div>
+                <div><div style="font-size:13px;font-weight:700;">WFH — Kerja Jarak Jauh</div><div style="font-size:11.5px;color:#6B7280;">Bekerja dari rumah / lokasi jarak jauh</div></div>
+              </div>
+              <span style="font-size:11.5px;font-weight:600;color:#6B7280;">Target 2</span>
+            </div>
+            <div class="r-row" data-mode="CUTI">
+              <div style="display:flex;align-items:center;gap:11px;">
+                <div class="r-circle"></div>
+                <div><div style="font-size:13px;font-weight:700;">Ajukan Cuti / Izin</div><div style="font-size:11.5px;color:#6B7280;">Akun masuk mode lihat-saja setelah disetujui</div></div>
+              </div>
+              <span style="font-size:11.5px;font-weight:600;color:#6B7280;">View-Only</span>
+            </div>
+          </div>
+          <div id="ciLoc" style="padding:10px 0;border-top:1px solid #F1F3F5;border-bottom:1px solid #F1F3F5;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+            <div><strong>Kantor Cabang Bank Muamalat</strong><div style="font-size:11px;color:#6B7280;">Lokasi otomatis terverifikasi · Cut-off harian 17:00 WIB</div></div>
+            <span style="color:#5B2C91;font-weight:600;cursor:pointer;">Perbarui</span>
+          </div>
+          <button class="btn-pri" id="ciBtn" style="width:100%;height:46px;font-size:13.5px;">Check-In Masuk (WFO)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. DASHBOARD RM -->
+  <div class="view" id="v-dash-rm">
+    <div class="shell">
+      <aside class="sb">
+        <div class="sb-brand"><strong>M|Direct</strong><span>Branch Portal</span></div>
+        <div class="sb-user"><div class="name">Demo Sales Satu</div><div class="role">DEMO-SALES-1 · RM</div></div>
+        <div class="sb-sec">Utama</div>
+        <div class="sb-item on">Dashboard</div>
+        <div class="sb-item">My Leads <span class="pill" style="padding:1px 6px;font-size:10px;">5</span></div>
+        <div class="sb-sec">Kehadiran</div>
+        <div class="sb-item">My Leaves</div>
+        <div class="sb-sec">Laporan</div>
+        <div class="sb-item">Leads Report</div>
+        <div class="sb-foot"><span>Bank Muamalat</span><span>v2.1</span></div>
+      </aside>
+      <div class="main">
+        <div class="hdr">
+          <div><h2>Dashboard RM</h2><p>Ringkasan aktivitas harian dan prioritas nasabah Anda</p></div>
+          <div class="hdr-right"><span class="user-chip">Demo Sales Satu</span><button class="btn-danger">Sign Out</button></div>
+        </div>
+        <div class="content">
+          <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span class="pill pill-ok"><span class="dot" style="background:#059669;"></span>Check-In WFO · 08:15 WIB</span>
+              <span style="font-size:12px;color:#4B5563;">Target Harian: <strong>2 Aktivitas</strong> · Cut-Off 17:00 WIB</span>
+            </div>
+            <button class="btn-pri">+ New Own Lead</button>
+          </div>
+          <div class="kpi4">
+            <div class="card"><div class="kpi-lbl">Leads Aktif</div><div class="kpi-val tabular">5</div><div class="kpi-sub">3 Drop HO · 2 Own Lead</div></div>
+            <div class="card"><div class="kpi-lbl">Progres Target Hari Ini</div><div class="kpi-val tabular" style="color:#5B2C91;">2 / 2</div><div class="kpi-sub">100% tercapai hari ini</div></div>
+            <div class="card"><div class="kpi-lbl">Perlu Follow Up</div><div class="kpi-val tabular" style="color:#DC2626;">2</div><div class="kpi-sub">1 Overdue · 1 Hari Ini</div></div>
+            <div class="card"><div class="kpi-lbl">Realisasi Closing MTD</div><div class="kpi-val tabular" style="color:#059669;">Rp 365 Jt</div><div class="kpi-sub">2 Closed Won (khusus berhasil)</div></div>
+          </div>
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <strong style="font-size:14px;">Prioritas Nasabah Hari Ini</strong>
+              <span class="pill pill-gold">Urutan: Muamalat Prioritas &amp; Overdue</span>
+            </div>
+            <table class="tbl">
+              <thead><tr><th>Nasabah</th><th>Kategori &amp; Produk</th><th>Lokasi Visit Terakhir</th><th>Nominal</th><th>Aksi</th></tr></thead>
+              <tbody>
+                <tr><td><strong>HUSNAINI</strong></td><td><span class="pill pill-gold">Muamalat Prioritas</span> <span class="pill">Bancassurance</span></td><td>Belum Visit</td><td class="tabular"><strong>Rp 25.000.000</strong></td><td><button class="btn-pri" style="padding:5px 10px;font-size:11.5px;">Follow Up</button></td></tr>
+                <tr><td><strong>H. SYARIFUDDIN</strong></td><td><span class="pill pill-gold">Muamalat Prioritas</span> <span class="pill">Funding</span></td><td>Bank Muamalat KC Balikpapan</td><td class="tabular"><strong>Rp 300.000.000</strong></td><td><button class="btn-pri" style="padding:5px 10px;font-size:11.5px;">Follow Up</button></td></tr>
+                <tr><td><strong>DR. AHMAD FAUZI</strong></td><td><span class="pill pill-red">Overdue</span> <span class="pill">Cicil Emas</span></td><td>Jl. Kemang Raya No. 45, Jakarta</td><td class="tabular"><strong>Rp 25.000.000</strong></td><td><button class="btn-pri" style="padding:5px 10px;font-size:11.5px;">Follow Up</button></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. MY LEADS KANBAN -->
+  <div class="view" id="v-kanban">
+    <div class="shell">
+      <aside class="sb">
+        <div class="sb-brand"><strong>M|Direct</strong><span>Branch Portal</span></div>
+        <div class="sb-user"><div class="name">Demo Sales Satu</div><div class="role">DEMO-SALES-1 · RM</div></div>
+        <div class="sb-sec">Utama</div>
+        <div class="sb-item">Dashboard</div>
+        <div class="sb-item on">My Leads</div>
+        <div class="sb-sec">Kehadiran</div>
+        <div class="sb-item">My Leaves</div>
+        <div class="sb-foot"><span>Bank Muamalat</span><span>v2.1</span></div>
+      </aside>
+      <div class="main">
+        <div class="hdr">
+          <div><h2>My Leads (Kanban)</h2><p>Satu pintu pengelolaan prospek — tanpa menu Follow Up terpisah</p></div>
+          <div class="hdr-right"><button class="btn-pri">+ New Own Lead</button><button class="btn-danger">Sign Out</button></div>
+        </div>
+        <div class="content">
+          <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 16px;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn-pri" style="padding:6px 12px;font-size:12px;">Semua (5)</button>
+              <span class="pill">Perlu Follow Up (2)</span>
+              <span class="pill pill-red">Overdue (1)</span>
+              <span class="pill pill-gold">Muamalat Prioritas (2)</span>
+            </div>
+            <span style="font-size:12px;color:#4B5563;">Total <strong>5 leads</strong> · Nominal <strong class="tabular">Rp 715.000.000</strong></span>
+          </div>
+          <div class="kanban">
+            <div class="k-col">
+              <div class="k-head"><span><span class="dot" style="background:#5B2C91;margin-right:6px;"></span>Open (1)</span><span class="tabular" style="font-size:11px;color:#6B7280;">Rp 25 Jt</span></div>
+              <div class="k-card vip">
+                <div style="font-weight:700;font-size:13px;">HUSNAINI</div>
+                <div style="margin:6px 0;display:flex;gap:4px;flex-wrap:wrap;"><span class="pill pill-gold">Muamalat Prioritas</span><span class="pill">Bancassurance</span></div>
+                <div style="font-size:11.5px;color:#6B7280;display:flex;justify-content:space-between;margin-top:8px;"><span>Belum Action</span><strong class="tabular" style="color:#111827;">Rp 25.000.000</strong></div>
+              </div>
+            </div>
+            <div class="k-col">
+              <div class="k-head"><span><span class="dot" style="background:#C59B48;margin-right:6px;"></span>Pending (2)</span><span class="tabular" style="font-size:11px;color:#6B7280;">Rp 325 Jt</span></div>
+              <div class="k-card vip">
+                <div style="font-weight:700;font-size:13px;">H. SYARIFUDDIN MAHMUD</div>
+                <div style="margin:6px 0;display:flex;gap:4px;flex-wrap:wrap;"><span class="pill pill-gold">Muamalat Prioritas</span><span class="pill">Funding</span></div>
+                <div style="font-size:11px;color:#4B5563;background:#F9FAFB;padding:6px 8px;border-radius:6px;margin:6px 0;">Bank Muamalat KC Balikpapan, Jl. Jend. Sudirman</div>
+                <div style="font-size:11.5px;color:#059669;display:flex;justify-content:space-between;"><span>Actioned</span><strong class="tabular" style="color:#111827;">Rp 300.000.000</strong></div>
+              </div>
+            </div>
+            <div class="k-col">
+              <div class="k-head"><span><span class="dot" style="background:#059669;margin-right:6px;"></span>Closed (2)</span><span class="tabular" style="font-size:11px;color:#047857;">Closing: Rp 350 Jt</span></div>
+              <div class="k-card">
+                <div style="font-weight:700;font-size:13px;">BUDI IBRAHIM</div>
+                <div style="margin:6px 0;display:flex;gap:4px;flex-wrap:wrap;"><span class="pill pill-ok">Berhasil Closing</span><span class="pill">Cicil Emas</span></div>
+                <div style="font-size:11px;color:#4B5563;">Bank Muamalat, Jl. Prof. Dr. Satrio, Jakarta Selatan</div>
+                <div style="font-size:11.5px;display:flex;justify-content:space-between;margin-top:8px;"><span style="color:#6B7280;">Hari Ini</span><strong class="tabular" style="color:#047857;">Rp 350.000.000</strong></div>
+              </div>
+              <div class="k-card">
+                <div style="font-weight:700;font-size:13px;">LINUX</div>
+                <div style="margin:6px 0;"><span class="pill pill-red">Tidak Eligible (Lost)</span></div>
+                <div style="font-size:11px;color:#6B7280;">Tidak ikut dihitung ke nominal Closing</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. DASHBOARD SPV + PETA -->
+  <div class="view" id="v-spv-map">
+    <div class="shell">
+      <aside class="sb">
+        <div class="sb-brand"><strong>M|Direct</strong><span>Branch Portal</span></div>
+        <div class="sb-user"><div class="name">Demo Kepala Cabang A</div><div class="role">DEMO-HEAD-1 · BM / SPV</div></div>
+        <div class="sb-sec">Monitoring</div>
+        <div class="sb-item on">Dashboard</div>
+        <div class="sb-item">Monitoring Team</div>
+        <div class="sb-item">Leave Requests <span class="pill pill-gold" style="padding:1px 6px;font-size:10px;">1</span></div>
+        <div class="sb-sec">Laporan</div>
+        <div class="sb-item">Team Leads Report</div>
+        <div class="sb-foot"><span>Bank Muamalat</span><span>v2.1</span></div>
+      </aside>
+      <div class="main">
+        <div class="hdr">
+          <div><h2>Dashboard Pimpinan Cabang</h2><p>Kehadiran tim, pencapaian cabang, dan peta sebaran kunjungan RM</p></div>
+          <div class="hdr-right"><button class="btn-pri">Team Leads Report</button><button class="btn-danger">Sign Out</button></div>
+        </div>
+        <div class="content">
+          <div class="kpi4">
+            <div class="card"><div class="kpi-lbl">Kehadiran Tim</div><div class="kpi-val tabular">3 / 4</div><div class="kpi-sub">2 WFO · 1 WFH · 1 Cuti</div></div>
+            <div class="card"><div class="kpi-lbl">Kepatuhan Follow-Up</div><div class="kpi-val tabular" style="color:#5B2C91;">75%</div><div class="kpi-sub">Target 2 aktivitas / RM</div></div>
+            <div class="card"><div class="kpi-lbl">Overdue Tim</div><div class="kpi-val tabular" style="color:#DC2626;">1 Lead</div><div class="kpi-sub">Perlu arahan coaching</div></div>
+            <div class="card"><div class="kpi-lbl">Closing Cabang MTD</div><div class="kpi-val tabular" style="color:#059669;">Rp 1,02 M</div><div class="kpi-sub">3 Closed Won</div></div>
+          </div>
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+              <div><strong style="font-size:14.5px;">Peta Sebaran Kunjungan RM</strong><div style="font-size:11.5px;color:#6B7280;">OpenStreetMap (Gratis tanpa API Key) — klik pin kota untuk melihat detail</div></div>
+              <button class="btn-pri" style="padding:6px 12px;font-size:12px;">Pusatkan Peta</button>
+            </div>
+            <div class="map-grid">
+              <div class="map-canvas" id="mapPins">
+                <div class="pin gold" data-city="aceh" style="top:24px;left:8%;">Banda Aceh</div>
+                <div class="pin gold" data-city="medan" style="top:72px;left:18%;">Medan</div>
+                <div class="pin sel" data-city="jakarta" style="top:185px;left:36%;">Jakarta</div>
+                <div class="pin gold" data-city="balikpapan" style="top:105px;left:57%;">Balikpapan</div>
+                <div class="pin" data-city="jayapura" style="top:145px;left:78%;">Jayapura</div>
+              </div>
+              <div class="card" style="background:#F9FAFB;" id="mapDetail">
+                <div style="font-size:10.5px;font-weight:700;color:#5B2C91;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:6px;">Detail Kunjungan Terpilih</div>
+                <div style="font-size:15px;font-weight:800;" id="mdName">BUDI IBRAHIM</div>
+                <div style="font-size:12px;color:#4B5563;margin:2px 0 8px;" id="mdRm">Demo Sales Satu (RM) · Cicil Emas</div>
+                <div style="font-size:12px;color:#111827;background:#FFFFFF;border:1px solid #E5E7EB;border-radius:8px;padding:9px;margin-bottom:10px;" id="mdLoc">Bank Muamalat, Jl. Prof. Dr. Satrio, Karet Kuningan, Jakarta Selatan</div>
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong class="tabular" id="mdNom" style="font-size:13px;color:#047857;">Rp 350.000.000</strong>
+                  <button class="btn-pri" style="padding:6px 11px;font-size:11.5px;">Buka Google Maps</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. OPER LEAD ANTAR RM -->
+  <div class="view" id="v-oper">
+    <div class="shell">
+      <aside class="sb">
+        <div class="sb-brand"><strong>M|Direct</strong><span>Branch Portal</span></div>
+        <div class="sb-user"><div class="name">Demo Kepala Cabang A</div><div class="role">DEMO-HEAD-1 · BM / SPV</div></div>
+        <div class="sb-sec">Monitoring</div>
+        <div class="sb-item">Dashboard</div>
+        <div class="sb-item on">Monitoring Team</div>
+        <div class="sb-item">Leave Requests</div>
+        <div class="sb-foot"><span>Bank Muamalat</span><span>v2.1</span></div>
+      </aside>
+      <div class="main">
+        <div class="hdr">
+          <div><h2>Monitoring Lead — Mode Supervisor</h2><p>Mode Lihat-Saja + Coaching + Oper Lead ke RM Satu Hierarki</p></div>
+          <div class="hdr-right"><button class="btn-pri">Kembali ke Monitoring Team</button></div>
+        </div>
+        <div class="content">
+          <div class="card" style="border-left:4px solid #5B2C91;">
+            <strong style="font-size:14px;display:block;margin-bottom:10px;">Pindahkan Lead ke RM Lain (Khusus RM di Bawah Hierarki Anda)</strong>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+              <div><label class="in-lbl">Pemilik Saat Ini</label><input class="in-box" value="Demo Sales Satu (DEMO-SALES-1)" readonly /></div>
+              <div>
+                <label class="in-lbl">RM Tujuan (Satu Cabang / Tim) *</label>
+                <select class="in-box" id="operTarget">
+                  <option value="Demo Sales Tiga (DEMO-SALES-3)">Demo Sales Tiga (DEMO-SALES-3)</option>
+                  <option value="Demo Sales Dua (DEMO-SALES-2)">Demo Sales Dua (DEMO-SALES-2)</option>
+                </select>
+              </div>
+            </div>
+            <div style="margin-bottom:12px;">
+              <label class="in-lbl">Alasan Pemindahan (Opsional)</label>
+              <input class="in-box" id="operReason" value="RM sedang cuti tahunan, dialihkan agar nasabah tetap terlayani" />
+            </div>
+            <button class="btn-pri" id="operBtn">Pindahkan Lead</button>
+          </div>
+          <div class="card">
+            <strong style="font-size:13.5px;display:block;margin-bottom:10px;">Pipeline History (Audit Otomatis)</strong>
+            <div id="operLog" style="font-size:12.5px;color:#374151;display:flex;flex-direction:column;gap:8px;">
+              <div style="padding:9px 12px;background:#F9FAFB;border:1px solid #E5E7EB;border-radius:8px;"><strong>Leads Created</strong> · 20 Des 2026 · Nasabah masuk ke antrean Demo Sales Satu</div>
+              <div style="padding:9px 12px;background:#FAF8FD;border:1px solid #DDD6FE;border-radius:8px;"><strong>Pemilik Dialihkan</strong> · 22 Des 2026 · Dari Demo Sales Satu ke Demo Sales Tiga (Oleh: Demo Kepala Cabang A)</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. PENGAJUAN CUTI -->
+  <div class="view" id="v-cuti">
+    <div class="shell">
+      <aside class="sb">
+        <div class="sb-brand"><strong>M|Direct</strong><span>Branch Portal</span></div>
+        <div class="sb-user"><div class="name">Demo Kepala Cabang A</div><div class="role">DEMO-HEAD-1 · BM / SPV</div></div>
+        <div class="sb-sec">Kehadiran</div>
+        <div class="sb-item">Dashboard</div>
+        <div class="sb-item on">Cuti &amp; Persetujuan Tim</div>
+        <div class="sb-foot"><span>Bank Muamalat</span><span>v2.1</span></div>
+      </aside>
+      <div class="main">
+        <div class="hdr">
+          <div><h2>Cuti &amp; Persetujuan Tim</h2><p>Pengajuan cuti staf dan persetujuan langsung oleh atasan</p></div>
+        </div>
+        <div class="content">
+          <div class="card">
+            <strong style="font-size:14px;display:block;margin-bottom:10px;">Menunggu Persetujuan Tim (1)</strong>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:12px;border:1px solid #E5E7EB;border-radius:10px;background:#F9FAFB;">
+              <div>
+                <div style="font-weight:700;font-size:13.5px;">Demo Sales Satu <span class="pill pill-gold" id="cutiStatus">Menunggu Persetujuan</span></div>
+                <div style="font-size:12px;color:#4B5563;margin-top:3px;">Cuti Tahunan · 23 Des 2026 – 24 Des 2026 · Alasan: Keperluan keluarga</div>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button class="btn-pri" id="btnApprove">Setujui</button>
+                <button class="btn-danger" id="btnReject">Tolak</button>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <strong style="font-size:14px;display:block;margin-bottom:10px;">Formulir Pengajuan Cuti (Tampilan RM)</strong>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:10px;">
+              <div><label class="in-lbl">Jenis Cuti *</label><input class="in-box" value="Cuti Tahunan" readonly /></div>
+              <div><label class="in-lbl">Tanggal Mulai *</label><input class="in-box" value="23 Des 2026" readonly /></div>
+              <div><label class="in-lbl">Tanggal Selesai *</label><input class="in-box" value="24 Des 2026" readonly /></div>
+            </div>
+            <button class="btn-pri">Kirim Pengajuan Cuti</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. TAMPILAN HP (RAMAH USIA 35+) -->
+  <div class="view" id="v-mobile">
+    <div class="mob-stage">
+      <div class="phone">
+        <div class="p-top">
+          <div><strong style="font-size:15px;">M|Direct</strong><div style="font-size:11px;color:#6B7280;">Demo Sales Satu (RM)</div></div>
+          <button class="btn-danger" style="padding:7px 12px;font-size:12px;">Keluar</button>
+        </div>
+        <div class="p-body">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <button class="btn-pri" style="height:44px;">Ringkasan</button>
+            <button style="height:44px;border:1px solid #D1D5DB;background:#FFFFFF;border-radius:8px;font-weight:600;font-size:12.5px;color:#374151;">Grafik</button>
+          </div>
+          <div class="card" style="padding:13px;">
+            <div style="font-size:12px;font-weight:600;color:#047857;margin-bottom:8px;">Check-In WFO · 08:15 WIB</div>
+            <button class="btn-pri" style="width:100%;height:46px;font-size:13.5px;">+ Tambah Lead Baru</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div class="card" style="padding:12px;"><div class="kpi-lbl">Target Hari Ini</div><div class="kpi-val tabular" style="font-size:20px;color:#5B2C91;">2 / 2</div></div>
+            <div class="card" style="padding:12px;"><div class="kpi-lbl">Perlu Follow Up</div><div class="kpi-val tabular" style="font-size:20px;color:#DC2626;">2</div></div>
+          </div>
+          <div class="card" style="padding:13px;">
+            <div style="font-size:12px;font-weight:700;margin-bottom:8px;">Prioritas Nasabah Hari Ini</div>
+            <div style="font-size:14px;font-weight:700;">HUSNAINI</div>
+            <div style="margin:4px 0 8px;"><span class="pill pill-gold">Muamalat Prioritas</span> <span class="pill">Bancassurance</span></div>
+            <button class="btn-pri" style="width:100%;height:44px;">Tindak Lanjuti Sekarang</button>
+          </div>
+        </div>
+        <div class="p-nav">
+          <div class="on">Dashboard</div>
+          <div>My Leads</div>
+          <div>Cuti</div>
+          <div>Menu Lain</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Top view switcher
+  document.querySelectorAll('.seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('on'));
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('on'));
+      btn.classList.add('on');
+      document.getElementById('v-' + btn.dataset.v).classList.add('on');
+    });
+  });
+
+  // Interactive Check-In radios
+  document.querySelectorAll('#ciRadios .r-row').forEach(row => {
+    row.addEventListener('click', () => {
+      document.querySelectorAll('#ciRadios .r-row').forEach(r => r.classList.remove('sel'));
+      row.classList.add('sel');
+      const m = row.dataset.mode;
+      const loc = document.getElementById('ciLoc');
+      const btn = document.getElementById('ciBtn');
+      if (m === 'CUTI') {
+        loc.style.display = 'none';
+        btn.textContent = 'Lanjut ke Pengajuan Cuti';
+      } else {
+        loc.style.display = 'flex';
+        btn.textContent = 'Check-In Masuk (' + m + ')';
+      }
+    });
+  });
+
+  // Interactive Map pins
+  const cities = {
+    aceh: { name: 'TEUKU MUHAMMAD RIZAL', rm: 'RM 015 · Porsi Haji', loc: 'Bank Muamalat KC Banda Aceh, Jl. Teuku Daud Beureueh, Aceh', nom: 'Rp 185.000.000' },
+    medan: { name: 'IR. FARIDA HANUM LUBIS', rm: 'RM 009 · Consumer', loc: 'Bank Muamalat KC Medan, Jl. Balai Kota, Sumatra Utara', nom: 'Rp 120.000.000' },
+    jakarta: { name: 'BUDI IBRAHIM', rm: 'Demo Sales Satu · Cicil Emas', loc: 'Bank Muamalat, Jl. Prof. Dr. Satrio, Karet Kuningan, Jakarta Selatan', nom: 'Rp 350.000.000' },
+    balikpapan: { name: 'H. SYARIFUDDIN MAHMUD', rm: 'RM 008 · Funding', loc: 'Bank Muamalat KC Balikpapan, Jl. Jend. Sudirman No. 45, Kaltim', nom: 'Rp 300.000.000' },
+    jayapura: { name: 'YOHANES WENDA', rm: 'RM 012 · SME', loc: 'Bank Muamalat KC Jayapura, Jl. Ahmad Yani, Papua', nom: 'Rp 650.000.000' }
+  };
+  document.querySelectorAll('#mapPins .pin').forEach(pin => {
+    pin.addEventListener('click', () => {
+      document.querySelectorAll('#mapPins .pin').forEach(p => p.classList.remove('sel'));
+      pin.classList.add('sel');
+      const c = cities[pin.dataset.city];
+      document.getElementById('mdName').textContent = c.name;
+      document.getElementById('mdRm').textContent = c.rm;
+      document.getElementById('mdLoc').textContent = c.loc;
+      document.getElementById('mdNom').textContent = c.nom;
+    });
+  });
+
+  // Interactive Oper Lead
+  document.getElementById('operBtn').addEventListener('click', () => {
+    const target = document.getElementById('operTarget').value;
+    const reason = document.getElementById('operReason').value || 'Pemerataan beban kerja';
+    const div = document.createElement('div');
+    div.style.cssText = 'padding:9px 12px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;color:#065F46;';
+    div.innerHTML = '<strong>Baru Dipindahkan!</strong> · Dari Demo Sales Satu ke ' + target + ' — Alasan: ' + reason;
+    document.getElementById('operLog').appendChild(div);
+  });
+
+  // Interactive Cuti Approve/Reject
+  document.getElementById('btnApprove').addEventListener('click', () => {
+    const s = document.getElementById('cutiStatus');
+    s.textContent = 'Disetujui (Status: CUTI)';
+    s.className = 'pill pill-ok';
+  });
+  document.getElementById('btnReject').addEventListener('click', () => {
+    const s = document.getElementById('cutiStatus');
+    s.textContent = 'Ditolak';
+    s.className = 'pill pill-red';
+  });
+</script>
+</body>
+</html>

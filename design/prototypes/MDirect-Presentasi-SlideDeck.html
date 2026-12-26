@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Presentasi Portal M|Direct — Bank Muamalat Indonesia</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; width: 100%;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #1B0B2E; color: #111827; overflow: hidden;
+  }
+  .deck {
+    height: 100vh; width: 100vw; display: flex; flex-direction: column;
+  }
+  .stage {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    padding: 24px 32px 12px; overflow: hidden;
+  }
+  .slide {
+    display: none; width: 100%; max-width: 1200px; height: 100%; max-height: 675px;
+    background: #FFFFFF; border-radius: 16px; overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.38);
+    flex-direction: column;
+  }
+  .slide.active { display: flex; }
+
+  /* Cover slide */
+  .slide.cover {
+    background: linear-gradient(135deg, #2D124D 0%, #4A1E7A 100%);
+    color: #FFFFFF; justify-content: center; padding: 64px 72px;
+    border-top: 6px solid #C59B48;
+  }
+  .cover-eyebrow {
+    font-size: 13px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase;
+    color: #E7C983; margin-bottom: 18px;
+  }
+  .cover h1 { font-size: 46px; font-weight: 800; line-height: 1.15; margin-bottom: 18px; max-width: 820px; }
+  .cover p { font-size: 20px; color: #E9D5FF; max-width: 740px; line-height: 1.5; margin-bottom: 42px; }
+  .cover-meta {
+    display: flex; gap: 28px; font-size: 14px; color: #D8B4FE;
+    padding-top: 22px; border-top: 1px solid rgba(255,255,255,0.18);
+  }
+
+  /* Standard slide header */
+  .s-hdr {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 20px 36px 16px; border-bottom: 1px solid #E5E7EB;
+    border-top: 4px solid #2D124D; background: #FFFFFF;
+  }
+  .s-eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px; color: #5B2C91; margin-bottom: 4px; }
+  .s-title { font-size: 24px; font-weight: 800; color: #111827; }
+  .s-brand { font-size: 12px; font-weight: 700; color: #6B7280; text-align: right; }
+  .s-brand span { display: block; color: #C59B48; font-size: 10.5px; letter-spacing: 0.8px; text-transform: uppercase; }
+
+  .s-body {
+    flex: 1; padding: 26px 36px; background: #F7F8FA;
+    display: grid; grid-template-columns: 1.35fr 1fr; gap: 26px; align-items: center;
+    overflow: hidden;
+  }
+  .s-body.full { grid-template-columns: 1fr; align-content: center; }
+  .s-body.cols3 { grid-template-columns: repeat(3, 1fr); align-items: stretch; }
+
+  .card {
+    background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 12px; padding: 20px;
+  }
+  .card h3 { font-size: 16px; font-weight: 700; color: #2D124D; margin-bottom: 10px; }
+  .card p, .card li { font-size: 14.5px; color: #374151; line-height: 1.55; }
+  .points { list-style: none; display: flex; flex-direction: column; gap: 14px; }
+  .points li {
+    background: #FFFFFF; border: 1px solid #E5E7EB; border-left: 4px solid #5B2C91;
+    border-radius: 10px; padding: 14px 16px; font-size: 14.5px; color: #1F2937; line-height: 1.5;
+  }
+  .points li strong { color: #2D124D; display: block; margin-bottom: 3px; font-size: 15px; }
+
+  /* Mockup elements */
+  .mock { background: #FFFFFF; border: 1px solid #D9DDE3; border-radius: 12px; padding: 18px; box-shadow: 0 6px 20px rgba(17,24,39,0.06); }
+  .btn-p { display: inline-block; background: #5B2C91; color: #FFFFFF; font-size: 12px; font-weight: 600; padding: 7px 13px; border-radius: 7px; }
+  .btn-r { display: inline-block; background: #DC2626; color: #FFFFFF; font-size: 12px; font-weight: 600; padding: 7px 13px; border-radius: 7px; }
+  .pill { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; border: 1px solid #DDD6FE; background: #FAF8FD; color: #5B2C91; }
+  .pill-g { background: #FEF9EC; border-color: #C59B48; color: #8C6414; }
+  .pill-ok { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
+  .pill-no { background: #FEF2F2; border-color: #FECACA; color: #DC2626; }
+  .kpi-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
+  .kpi { border: 1px solid #E5E7EB; border-radius: 9px; padding: 11px 13px; background: #F9FAFB; }
+  .kpi .v { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; color: #111827; }
+  .kpi .l { font-size: 11px; color: #6B7280; }
+  .kanban { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .kcol { background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 9px; padding: 10px; }
+  .kcol h4 { font-size: 12px; font-weight: 700; color: #374151; margin-bottom: 8px; padding-bottom: 5px; border-bottom: 1px solid #E5E7EB; }
+  .kitem { background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 7px; padding: 8px; margin-bottom: 7px; font-size: 11.5px; }
+  .map-canvas {
+    height: 185px; border-radius: 10px; border: 1px solid #CBD5E1;
+    background: linear-gradient(135deg, #EEF2F6 0%, #E2E8F0 100%);
+    position: relative; margin-bottom: 12px;
+  }
+  .pin {
+    position: absolute; background: #5B2C91; color: #FFFFFF;
+    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    border: 2px solid #FFFFFF; box-shadow: 0 3px 8px rgba(0,0,0,0.2);
+  }
+  .pin.gold { background: #C59B48; }
+
+  /* Controls bar */
+  .controls {
+    height: 56px; padding: 0 32px;
+    display: flex; align-items: center; justify-content: space-between;
+    background: #140822; color: #E9D5FF; border-top: 1px solid rgba(255,255,255,0.1);
+  }
+  .nav-group { display: flex; align-items: center; gap: 10px; }
+  .nav-btn {
+    background: #5B2C91; color: #FFFFFF; border: none; border-radius: 8px;
+    padding: 8px 16px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .nav-btn:hover { background: #4A1E7A; }
+  .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .counter { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; color: #FDE68A; min-width: 64px; text-align: center; }
+  .hint { font-size: 12px; color: #C4B5FD; }
+</style>
+</head>
+<body>
+<div class="deck">
+  <div class="stage">
+
+    <!-- SLIDE 1: COVER -->
+    <section class="slide cover active">
+      <div class="cover-eyebrow">PT Bank Muamalat Indonesia Tbk · Portal Cabang</div>
+      <h1>Perancangan Tampilan &amp; Alur Web Portal M|Direct</h1>
+      <p>Solusi ringkas untuk pengelolaan prospek nasabah, pemantauan kunjungan lapangan di peta, kehadiran harian, dan kemudahan akses bagi pengguna usia 35 tahun ke atas.</p>
+      <div class="cover-meta">
+        <span>Disusun oleh: Tim Magang</span>
+        <span>Platform: Desktop &amp; Mobile</span>
+        <span>Desember 2026</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: LATAR BELAKANG -->
+    <section class="slide">
+      <div class="s-hdr">
+        <div><div class="s-eyebrow">01 · Latar Belakang &amp; Tujuan</div><div class="s-title">Tiga Fokus Utama Perancangan Portal M|Direct</div></div>
+        <div class="s-brand">M|Direct<span>Bank Muamalat</span></div>
+      </div>
+      <div class="s-body cols3">
+        <div class="card" style="border-top:4px solid #5B2C91;">
+          <h3>1. Ringkas &amp; Satu Pintu</h3>
+          <p>Menyatukan pengelolaan prospek dari Kantor Pusat dan pencarian RM sendiri dalam satu papan kerja 3 kolom, tanpa menu tumpang tindih.</p>
+        </div>
+        <div class="card" style="border-top:4px solid #C59B48;">
+          <h3>2. Transparan &amp; Akurat</h3>
+          <p>Memvalidasi kunjungan lapangan dengan foto asli + peta sebaran RM, serta memisahkan hasil <strong>Berhasil Closing</strong> dari <strong>Tidak Tertarik</strong>.</p>
+        </div>
+        <div class="card" style="border-top:4px solid #059669;">
+          <h3>3. Ramah Usia 35+ di HP</h3>
+          <p>Tombol sentuh besar (44–48px), huruf jelas, tab ringkas anti-scroll panjang, dan 4 menu utama di bagian bawah layar HP.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: LOGIN & ABSEN PAGI -->
+    <section class="slide">
+      <div class="s-hdr">
+        <div><div class="s-eyebrow">02 · Kehadiran Harian</div><div class="s-title">Masuk Aplikasi &amp; Absen Kehadiran Pagi</div></div>
+        <div class="s-brand">M|Direct<span>Bank Muamalat</span></div>
+      </div>
+      <div class="s-body">
+        <div class="mock" style="border-top:4px solid #2D124D;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:14px;">
+            <div><div style="font-size:11px;color:#6B7280;text-transform:uppercase;">Selasa · 22 Desember 2026</div><div style="font-size:18px;font-weight:700;">Selamat pagi, Demo Sales Satu</div></div>
+            <div style="text-align:right;"><div style="font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;">08:15</div><div style="font-size:11px;color:#6B7280;">WIB</div></div>
+          </div>
+          <div style="border:1px solid #E5E7EB;border-radius:10px;overflow:hidden;margin-bottom:12px;">
+            <div style="padding:11px 14px;background:#FAF8FD;border-bottom:1px solid #F1F3F5;display:flex;justify-content:space-between;"><span><strong>WFO — Kantor Cabang</strong></span><span class="pill">Target 2</span></div>
+            <div style="padding:11px 14px;border-bottom:1px solid #F1F3F5;display:flex;justify-content:space-between;"><span><strong>WFH — Kerja Jarak Jauh</strong></span><span style="font-size:12px;color:#6B7280;">Target 2</span></div>
+            <div style="padding:11px 14px;display:flex;justify-content:space-between;"><span><strong>Ajukan Cuti / Izin</strong></span><span style="font-size:12px;color:#6B7280;">View-Only</span></div>
+          </div>
+          <div style="font-size:12px;color:#4B5563;margin-bottom:12px;">Lokasi terverifikasi: <strong>Kantor Cabang Bank Muamalat</strong> · Cut-off 17:00 WIB</div>
+          <div class="btn-p" style="width:100%;text-align:center;padding:10px;">Check-In Masuk (WFO)</div>
+        </div>
+        <ul class="points">
+          <li><strong>3 Mode Kehadiran Resmi</strong>Pegawai memilih WFO, WFH, atau Ajukan Cuti begitu masuk aplikasi di pagi hari.</li>
+          <li><strong>Waktu &amp; Lokasi Otomatis</strong>Jam masuk WIB dan nama gedung/jalan tercatat otomatis tanpa angka koordinat mentah.</li>
+          <li><strong>Pengingat Cut-Off</strong>Menampilkan batas input aktivitas harian pukul 17:00 WIB.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: DASHBOARD RM -->
+    <section class="slide">
+      <div class="s-hdr">
+        <div><div class="s-eyebrow">03 · Beranda RM</div><div class="s-title">Pantau Target Harian &amp; Nasabah Prioritas</div></div>
+        <div class="s-brand">M|Direct<span>Bank Muamalat</span></div>
+      </div>
+      <div class="s-body">
+        <div class="mock">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <div><strong>Dashboard RM</strong><div style="font-size:11.5px;color:#6B7280;">Check-In WFO · 08:15 WIB</div></div>
+            <span class="btn-p">+ New Own Lead</span>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi"><div class="l">Leads Aktif</div><div class="v">5</div></div>
+            <div class="kpi"><div class="l">Target Hari Ini</div><div class="v" style="color:#5B2C91;">2 / 2</div></div>
+            <div class="kpi"><div class="l">Perlu Follow Up</div><div class="v" style="color:#DC2626;">2</div></div>
+            <div class="kpi"><div class="l">Realisasi Closing MTD</div><div class="v" style="color:#059669;">Rp 365 Jt</div></div>
+          </div>
+          <div style="border-top:1px solid #E5E7EB;padding-top:10px;font-size:12.5px;">
+            <div style="font-weight:700;margin-bottom:6px;">Prioritas Nasabah Hari Ini</div>
+            <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #F3F4F6;"><span><strong>HUSNAINI</strong> <span class="pill pill-g">Muamalat Prioritas</span></span><span class="btn-p" style="padding:3px 9px;font-size:11px;">Follow Up</span></div>
+            <div style="display:flex;justify-content:space-between;padding:6px 0;"><span><strong>DR. AHMAD FAUZI</strong> <span class="pill pill-no">Overdue</span></span><span class="btn-p" style="padding:3px 9px;font-size:11px;">Follow Up</span></div>
+          </div>
+        </div>
+        <ul class="points">
+          <li><strong>Target 2 Aktivitas / Hari</strong>RM langsung melihat progres kerja harian dan total realisasi khusus <em>Berhasil Closing</em>.</li>
+          <li><strong>Grafik Kinerja Ringkas</strong>Menampilkan tren aktivitas 7 hari, komposisi status, dan pencapaian per produk.</li>
+          <li><strong>Urutan Prioritas Cerdas</strong>Nasabah <em>Overdue</em> dan <em>Muamalat Prioritas</em> otomatis berada di paling atas.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: MY LEADS KANBAN -->
+    <section class="slide">
+      <div class="s-hdr">
+        <div><div class="s-eyebrow">04 · Pengelolaan Prospek</div><div class="s-title">My Leads: Papan 3 Kolom &amp; Pemisahan Hasil Closing</div></div>
+        <div class="s-brand">M|Direct<span>Bank Muamalat</span></div>
+      </div>
+      <div class="s-body">
+        <div class="mock">
+          <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;">
+            <span class="btn-p" style="padding:5px 10px;">Semua (5)</span>
+            <span class="pill">Perlu Follow Up</span>
+            <span class="pill pill-g">Muamalat Prioritas</span>
+          </div>
+          <div class="kanban">
+            <div class="kcol">
+              <h4>Open (1)</h4>
+              <div class="kitem"><strong>HUSNAINI</strong><br/><span class="pill pill-g" style="margin:3px 0;">Muamalat Prioritas</span><br/>Rp 25 Jt</div>
+            </div>
+            <div class="kcol">
+              <h4>Pending (2)</h4>
+              <div class="kitem"><strong>H. SYARIFUDDIN</strong><br/><span class="pill" style="margin:3px 0;">Funding</span><br/>KC Balikpapan</div>
+            </div>
+            <div class="kcol">
+              <h4>Closed (2)</h4>
+              <div class="kitem"><strong>BUDI IBRAHIM</strong><br/><span class="pill pill-ok" style="margin:3px 0;">Berhasil Closing</span><br/><strong>Rp 350 Jt</strong></div>
+              <div class="kitem"><strong>LINUX</strong><br/><span class="pill pill-no" style="margin:3px 0;">Tidak Eligible</span></div>
+            </div>
+          </div>
+        </div>
+        <ul class="points">
+          <li><strong>Menu Lebih Ringkas</strong>Menu Follow Up terpisah digabung menjadi saring cepat di atas My Leads.</li>
+          <li><strong>3 Tahap Berdampingan</strong>Memudahkan RM melihat progres dari <em>Open</em>, <em>Pending</em>, hingga <em>Closed</em>.</li>
+          <li><strong>Angka Pencapaian Jujur</strong>Prospek <em>Tidak Tertarik / Tidak Eligible</em> dipisahkan labelnya dan tidak ikut dihitung ke nominal closing.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: NEW OWN LEAD -->
+    <section class="slide">
+      <div class="s-hdr">
+        <div><div class="s-eyebrow">05 · Prospek Baru</div><div class="s-title">Tambah Prospek Baru (New Own Lead)</div></div>
+        <div class="s-brand">M|Direct<span>Bank Muamalat</span></div>
+      </div>
+      <div class="s-body">
+        <div class="mock">
+          <div style="font-weight:700;font-size:15px;margin-bottom:12px;">Formulir New Own Lead</div>
+          <div class="kpi-row">
+            <div class="kpi"><div class="l">Nama Nasabah *</div><div style="font-size:13px;font-weight:600;margin-top:2px;">Hj. Siti Rahmawati</div></div>
+            <div class="kpi"><div class="l">No HP / CIF *</div><div style="font-size:13px;font-weight:600;margin-top:2px;">0812-3456-7890</div></div>
+          </div>
+          <div style="margin-bottom:12px;">
+            <div style="font-size:11px;color:#6B7280;margin-bottom:5px;">Kategori Nasabah (3 Kategori Resmi)</div>
+            <div style="display:flex;gap:8px;"><span class="pill">Individu</span><span class="pill pill-g">Muamalat Prioritas</span><span class="pill">Non Individu</span></div>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi"><div class="l">Segmen *</div><div style="font-size:13px;font-weight:600;margin-top:2px;">Consumer</div></div>
+            <div class="kpi"><div class="l">Produk *</div><div style="font-size:13px;font-weight:600;margin-top:2px;">Cicil Emas (CILEM)</div></div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:8px;"><span class="btn-p">Simpan Own Lead</span><span class="btn-r">Batal</span></div>
+        </div>
+        <ul class="points">
+          <li><strong>Cukup Satu Formulir Singkat</strong>RM cepat mencatat prospek dari kunjungan, walk-in, atau acara cabang.</li>
+          <li><strong>Pilihan Resmi Bank Muamalat</strong>Segmen, produk, dan 3 kategori nasabah resmi tersedia langsung untuk mencegah salah input.</li>
+          <li><strong>Langsung Masuk Antrean</strong>Begitu disimpan, prospek langsung muncul di kolom <em>Open</em> My Leads.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: DETAIL NASABAH (VISIT VS NON-VISIT) -->
+    <section class="slide">
+      <div class="s-hdr">
+        <div><div class="s-eyebrow">06 · Pencatatan Aktivitas</div><div class="s-title">Detail Nasabah: Kunjungan Langsung vs Tanpa Kunjungan</div></div>
+        <div class="s-brand">M|Direct<span>Bank Muamalat</span></div>
+      </div>
+      <div class="s-body">
+        <div class="mock">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <div><strong>BUDI IBRAHIM</strong><div style="font-size:11.5px;color:#6B7280;">Cicil Emas · Rp 350.000.000</div></div>
+            <span class="pill pill-ok">Berhasil Closing</span>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi" style="border-left:3px solid #5B2C91;">
+              <div style="font-size:12.5px;font-weight:700;color:#5B2C91;margin-bottom:4px;">Jika Kunjungan (Visit)</div>
+              <div style="font-size:12px;color:#374151;">Wajib foto bukti kunjungan asli &amp; lokasi bersih + tautan Google Maps.</div>
+            </div>
+            <div class="kpi" style="border-left:3px solid #C59B48;">
+              <div style="font-size:12.5px;font-weight:700;color:#8C6414;margin-bottom:4px;">Jika Tanpa Kunjungan</div>
+              <div style="font-size:12px;color:#374151;">Telepon / WA tidak perlu foto &amp; lokasi — cukup hasil &amp; jadwal lanjut.</div>
+            </div>
+          </div>
+          <div style="border-top:1px solid #E5E7EB;padding-top:10px;font-size:12px;color:#374151;">
+            <strong>Pipeline History (Atas ke Bawah):</strong><br/>
+            1. Leads Created → 2. Call (Janji Temu) → 3. Visit + Foto (Berhasil Closing)
+          </div>
+        </div>
+        <ul class="points">
+          <li><strong>Fleksibel Sesuai Kerja Lapangan</strong>Kunjungan tatap muka wajib foto &amp; lokasi, sedangkan telepon/WA tidak perlu repot unggah foto.</li>
+          <li><strong>Lokasi Bersih Tanpa Koordinat</strong>Menampilkan nama gedung atau jalan yang mudah dibaca pimpinan cabang.</li>
+          <li><strong>Riwayat Kronologis Utuh</strong>Semua catatan telepon dan kunjungan tersusun rapi dalam satu halaman.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: DASHBOARD SPV + PETA -->
+    <section class="slide">
+      <div class="s-hdr">
+        <div><div class="s-eyebrow">07 · Beranda Pimpinan Cabang</div><div class="s-title">Dashboard SPV / BM &amp; Peta Sebaran Kunjungan RM</div></div>
+        <div class="s-brand">M|Direct<span>Bank Muamalat</span></div>
+      </div>
+      <div class="s-body">
+        <div class="mock">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div><strong>Peta Sebaran Kunjungan RM</strong><div style="font-size:11.5px;color:#6B7280;">OpenStreetMap · Gratis tanpa API Key</div></div>
+            <span class="btn-p">Pusatkan Peta</span>
+          </div>
+          <div class="map-canvas">
+            <div class="pin gold" style="top:22px;left:10%;">Banda Aceh</div>
+            <div class="pin gold" style="top:58px;left:22%;">Medan</div>
+            <div class="pin" style="top:125px;left:38%;">Jakarta</div>
+            <div class="pin gold" style="top:72px;left:58%;">Balikpapan</div>
+            <div class="pin" style="top:96px;left:78%;">Jayapura</div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+            <span><strong>BUDI IBRAHIM</strong> · Bank Muamalat, Jl. Prof. Dr. Satrio, Jakarta Selatan</span>
+            <span class="btn-p" style="padding:4px 9px;font-size:11px;">Google Maps</span>
+          </div>
+        </div>
+        <ul class="points">
+          <li><strong>Pantauan Tim Sekali Lihat</strong>Menampilkan kehadiran (WFO / WFH / Cuti), kepatuhan follow-up, dan total closing cabang.</li>
+          <li><strong>Peta Kunjungan Gratis</strong>Memetakan titik kunjungan RM tanpa biaya langganan Google Maps API.</li>
+          <li><strong>Klik Daftar Langsung Fokus</strong>Klik nama nasabah atau pin langsung mengarahkan peta ke lokasi lengkap dengan foto visit.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SLIDE 9: MONITORING & OPER LEAD -->
+    <section class="slide">
+      <div class="s-hdr">
+        <div><div class="s-eyebrow">08 · Pengawasan &amp; Tata Kelola</div><div class="s-title">Monitoring Tim &amp; Oper Prospek antar RM</div></div>
+        <div class="s-brand">M|Direct<span>Bank Muamalat</span></div>
+      </div>
+      <div class="s-body">
+        <div class="mock">
+          <div style="font-weight:700;font-size:15px;margin-bottom:10px;">Pindahkan Lead ke RM Lain</div>
+          <div class="kpi-row">
+            <div class="kpi"><div class="l">Pemilik Saat Ini</div><div style="font-size:13px;font-weight:600;">Demo Sales Satu (RM)</div></div>
+            <div class="kpi"><div class="l">RM Tujuan (Satu Tim/Cabang)</div><div style="font-size:13px;font-weight:600;color:#5B2C91;">Demo Sales Tiga (RM)</div></div>
+          </div>
+          <div class="kpi" style="margin-bottom:12px;"><div class="l">Alasan Pemindahan</div><div style="font-size:12.5px;">RM sedang cuti, dialihkan agar nasabah tetap terlayani</div></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="btn-p">Pindahkan Lead</span>
+            <span class="pill pill-ok">Tercatat Otomatis di Riwayat</span>
+          </div>
+        </div>
+        <ul class="points">
+          <li><strong>Pantau Tim &amp; Cek Prospek (Read-Only)</strong>Atasan memeriksa detail &amp; foto kunjungan staf lalu memberi catatan arahan tanpa mengubah data RM.</li>
+          <li><strong>Oper Prospek Sesuai Hierarki</strong>SPV/BM hanya dapat mengoper ke RM di bawah timnya sendiri; lintas cabang hanya wewenang RH/HQ.</li>
+          <li><strong>Riwayat Perpindahan Otomatis</strong>Setiap pemindahan langsung tercatat di <em>Pipeline History</em>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SLIDE 10: PENGAJUAN CUTI & PENUTUP -->
+    <section class="slide">
+      <div class="s-hdr">
+        <div><div class="s-eyebrow">09 · Cuti &amp; Penutup</div><div class="s-title">Pengajuan Cuti Terintegrasi &amp; Siap Demo Live</div></div>
+        <div class="s-brand">M|Direct<span>Bank Muamalat</span></div>
+      </div>
+      <div class="s-body">
+        <div class="mock">
+          <div style="font-weight:700;font-size:15px;margin-bottom:10px;">Persetujuan Cuti Tim</div>
+          <div class="kpi" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+            <div><strong>Demo Sales Satu</strong> · Cuti Tahunan<div style="font-size:11.5px;color:#6B7280;">23–24 Des 2026 · Keperluan keluarga</div></div>
+            <div style="display:flex;gap:6px;"><span class="btn-p">Setujui</span><span class="btn-r">Tolak</span></div>
+          </div>
+          <div style="background:#FAF8FD;border:1px solid #DDD6FE;border-radius:9px;padding:12px;font-size:12.5px;color:#2D124D;">
+            <strong>Siap Demo Langsung:</strong> Seluruh alur Desktop &amp; Mobile (ramah usia 35+) telah diterapkan pada aplikasi web dan siap dicoba bersama.
+          </div>
+        </div>
+        <ul class="points">
+          <li><strong>Ajukan Cuti Praktis (RM)</strong>Pilih jenis cuti, tanggal, dan alasan singkat langsung dari portal.</li>
+          <li><strong>Persetujuan Cepat (SPV / BM)</strong>Atasan cukup klik <em>Setujui</em> atau <em>Tolak</em> di halaman yang sama.</li>
+          <li><strong>Status Otomatis Terbarui</strong>Begitu disetujui, status staf menjadi <em>Cuti</em> (mode lihat-saja) di pantauan tim.</li>
+        </ul>
+      </div>
+    </section>
+
+  </div>
+
+  <div class="controls">
+    <div class="hint">Gunakan tombol panah keyboard (← / →) atau klik Prev / Next</div>
+    <div class="nav-group">
+      <button class="nav-btn" id="prevBtn">← Sebelumnya</button>
+      <div class="counter" id="counter">1 / 10</div>
+      <button class="nav-btn" id="nextBtn">Selanjutnya →</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const counter = document.getElementById('counter');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  let idx = 0;
+
+  function render() {
+    slides.forEach((s, i) => s.classList.toggle('active', i === idx));
+    counter.textContent = (idx + 1) + ' / ' + slides.length;
+    prevBtn.disabled = idx === 0;
+    nextBtn.disabled = idx === slides.length - 1;
+  }
+
+  prevBtn.addEventListener('click', () => { if (idx > 0) { idx--; render(); } });
+  nextBtn.addEventListener('click', () => { if (idx < slides.length - 1) { idx++; render(); } });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === ' ') { if (idx < slides.length - 1) { idx++; render(); } }
+    if (e.key === 'ArrowLeft') { if (idx > 0) { idx--; render(); } }
+  });
+  render();
+</script>
+</body>
+</html>
