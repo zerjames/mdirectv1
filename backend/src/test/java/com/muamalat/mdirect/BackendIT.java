@@ -362,6 +362,18 @@ class BackendIT {
             .path("content")
             .has("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
     assertFalse(spec.toString().contains("passwordHash"));
+    assertEquals(
+        "binary",
+        spec.path("paths")
+            .path("/api/v1/reports/export")
+            .path("get")
+            .path("responses")
+            .path("200")
+            .path("content")
+            .path("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            .path("schema")
+            .path("format")
+            .asText());
     assertFalse(spec.toString().contains("integration-only"));
     mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
     mvc.perform(get("/api/v1/leads")).andExpect(status().isUnauthorized());

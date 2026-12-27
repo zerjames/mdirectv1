@@ -2,6 +2,9 @@ package com.muamalat.mdirect.controller.report;
 
 import com.muamalat.mdirect.service.report.ReportService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.UUID;
 import org.springframework.http.*;
@@ -22,6 +25,13 @@ public class ReportController {
       value = "/export",
       produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
   @Operation(summary = "Unduh laporan XLSX 17 kolom sesuai cakupan")
+  @ApiResponse(
+      responseCode = "200",
+      description = "File laporan XLSX",
+      content =
+          @Content(
+              mediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              schema = @Schema(type = "string", format = "binary")))
   public ResponseEntity<byte[]> export(
       Authentication actor, @RequestParam(defaultValue = "my") String scope) {
     var file = service.export(UUID.fromString(actor.getName()), scope);
