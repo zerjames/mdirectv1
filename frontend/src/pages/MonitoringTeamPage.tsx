@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { FileSpreadsheet, ArrowRight } from 'lucide-react';
-import { api, TeamMember, User } from '../api';
+import { api, TeamMember, User, reportApiError } from '../api';
 
 export function MonitoringTeamPage({
   onSelectMember,
@@ -18,6 +18,7 @@ export function MonitoringTeamPage({
         setSpv(res.supervisor);
         setMembers(res.members);
       })
+      .catch(reportApiError)
       .finally(() => setLoading(false));
   }, []);
 

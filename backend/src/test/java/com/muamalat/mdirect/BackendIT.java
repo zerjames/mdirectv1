@@ -446,6 +446,30 @@ class BackendIT {
   }
 
   @Test
+  void scopedTeamLeadListPreservesDefaultOwnershipAndRejectsUnscopedRequests() throws Exception {
+    lead(rm1, branchA, today(), today().plusDays(5));
+    lead(rm2, branchA, today(), today().plusDays(5));
+    lead(outside, branchB, today(), today().plusDays(5));
+    for (String actor : List.of("head", "hq")) {
+      String auth = bearer(actor);
+      mvc.perform(get("/api/v1/leads").header("Authorization", auth))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.length()").value(0));
+      mvc.perform(get("/api/v1/leads").param("scope", "team").header("Authorization", auth))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.length()").value(2));
+    }
+    String auth = bearer("sales1");
+    mvc.perform(get("/api/v1/leads").header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1));
+    mvc.perform(get("/api/v1/leads").param("scope", "team").header("Authorization", auth))
+        .andExpect(status().isForbidden());
+    mvc.perform(get("/api/v1/leads").param("scope", "all").header("Authorization", auth))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
   void scopedHqCanReassignButCannotTransferOutsideItsUnit() throws Exception {
     UUID id = lead(rm1, branchA, today().plusDays(2), today().plusDays(5));
     String auth = bearer("hq");
@@ -475,6 +499,14 @@ class BackendIT {
   }
 
   @Test
+  void supervisorWithVacantSubordinateSeatsCanReadAnEmptyTeamList() throws Exception {
+    dsl.update(USERS).set(USERS.IS_ACTIVE, false).where(USERS.ID.in(rm1, rm2)).execute();
+    mvc.perform(get("/api/v1/leads").param("scope", "team").header("Authorization", bearer("head")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(0));
+  }
+
+  @Test
   void overdueDoesNotCloseAndExpiryClosesOnceWithoutGetSideEffects() throws Exception {
     UUID overdue = lead(rm1, branchA, today().minusDays(1), today().plusDays(5)),
         expired = lead(rm1, branchA, today().plusDays(2), today().minusDays(1)),
@@ -482,6 +514,16 @@ class BackendIT {
     mvc.perform(get("/api/v1/leads").header("Authorization", bearer("sales1")))
         .andExpect(status().isOk());
     assertEquals(0, dsl.fetchCount(LEAD_EVENTS));
+    String auth = bearer("sales1");
+    mvc.perform(get("/api/v1/leads/" + overdue).header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.canEdit").value(true));
+    mvc.perform(get("/api/v1/leads/" + expired).header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.canEdit").value(false));
+    mvc.perform(get("/api/v1/leads/" + inclusive).header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.canEdit").value(true));
     assertEquals(
         lookup("statuses", "OPEN"),
         dsl.select(LEADS.CURRENT_STATUS_ID)

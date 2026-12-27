@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   api,
+  reportApiError,
   AssignableRm,
   Lead,
   LeadActivity,
@@ -56,6 +57,7 @@ interface LeadDetailPageProps {
 
 export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }: LeadDetailPageProps) {
   const [lead, setLead] = useState<Lead | null>(null);
+  const mediaRefresh = useRef(new Map<string, number>());
   const [canEdit, setCanEdit] = useState(false);
   const [canReassign, setCanReassign] = useState(false);
   const [rmOptions, setRmOptions] = useState<AssignableRm[]>([]);
@@ -181,12 +183,12 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
     setReassignFeedback(null);
     setTargetRmId('');
     setReassignReason('');
-    load();
-    api.master().then(setMaster).catch(() => {});
+    mediaRefresh.current.clear();
+    load().catch(reportApiError);
+    api.master().then(setMaster).catch(reportApiError);
   }, [leadId]);
 
-  const isSupervisorUser = Boolean(user && (user.canMonitorTeam || user.role === 'SPV' || user.role === 'HQ'));
-  const showReassignFeature = Boolean(canReassign && (user ? isSupervisorUser : true));
+  const showReassignFeature = canReassign;
 
   useEffect(() => {
     if (!showReassignFeature) {
@@ -200,8 +202,8 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
       .then((list) => {
         if (active) setRmOptions(list);
       })
-      .catch(() => {
-        if (active) setRmOptions([]);
+      .catch((error) => {
+        if (active) { setRmOptions([]); reportApiError(error); }
       })
       .finally(() => {
         if (active) setLoadingRms(false);
@@ -211,7 +213,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
     };
   }, [showReassignFeature]);
 
-  const selectedActivity = master.activities.find((a) => a.name === activityType);
+  const selectedActivity = master.activities.find((a) => a.activityId === activityType);
   const isFaceToFace = !!selectedActivity?.requiresGeotag;
 
   useEffect(() => {
@@ -221,9 +223,21 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
   }, [canEdit, isFaceToFace, gpsStatus]);
 
   function handleSelectPhoto(file: File | null) {
+    if (file && (!file.size || file.size > 6 * 1024 * 1024 || !file.type.startsWith('image/') || file.type === 'image/svg+xml')) {
+      setFeedback({ type: 'error', text: 'Pilih foto gambar yang didukung, maksimal 6 MB; SVG tidak didukung.' });
+      return;
+    }
     if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
     setPhoto(file);
     setPhotoPreviewUrl(file ? URL.createObjectURL(file) : null);
+  }
+
+  function refreshExpiredPhoto(url: string) {
+    const key = new URL(url, window.location.href).pathname;
+    const previous = mediaRefresh.current.get(key);
+    if (previous !== undefined && Date.now() - previous < 60_000) return;
+    mediaRefresh.current.set(key, Date.now());
+    load().catch(reportApiError);
   }
 
   async function handleFollowUp(e: React.FormEvent) {
@@ -233,8 +247,8 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
       setFeedback({ type: 'error', text: 'Silakan pilih Activity dan Activity Result terlebih dahulu.' });
       return;
     }
-    if (isFaceToFace && !visitLocation.trim()) {
-      setFeedback({ type: 'error', text: 'Lokasi visit wajib terdeteksi atau diisi untuk aktivitas tatap muka.' });
+    if (isFaceToFace && (!visitLocation.trim() || visitLat === null || visitLng === null)) {
+      setFeedback({ type: 'error', text: 'Aktivitas tatap muka memerlukan koordinat GPS. Aktifkan lokasi lalu klik Refresh GPS.' });
       return;
     }
     setSubmitting(true);
@@ -242,7 +256,6 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
       const fd = new FormData();
       fd.append('activityType', activityType);
       fd.append('activityResult', activityResult);
-      fd.append('statusAfter', statusAfter);
       if (statusAfter === 'Pending' && nextActionDate) fd.append('nextActionDate', nextActionDate);
       fd.append('remarks', remarks);
       if (isFaceToFace && visitLocation) fd.append('visitLocation', visitLocation);
@@ -254,7 +267,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
       await api.submitFollowUp(leadId, fd);
       setRemarks('');
       handleSelectPhoto(null);
-      await load();
+      await load().catch(reportApiError);
       onUpdated?.();
       setFeedback({ type: 'success', text: 'Follow up berhasil disimpan dan tercatat pada Pipeline History.' });
     } catch (err: any) {
@@ -271,7 +284,9 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
     try {
       await api.addComment(leadId, commentText.trim());
       setCommentText('');
-      await load();
+      await load().catch(reportApiError);
+    } catch (error) {
+      setFeedback({ type: 'error', text: error instanceof Error ? error.message : 'Gagal menyimpan komentar.' });
     } finally {
       setSendingComment(false);
     }
@@ -292,7 +307,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
       });
       setTargetRmId('');
       setReassignReason('');
-      await load();
+      await load().catch(reportApiError);
       onUpdated?.();
       setReassignFeedback({
         type: 'success',
@@ -504,7 +519,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                   >
                     <option value="">-- Please select activity --</option>
                     {master.activities.map((a) => (
-                      <option key={a.activityId} value={a.name}>
+                      <option key={a.activityId} value={a.activityId}>
                         {a.name}
                       </option>
                     ))}
@@ -519,7 +534,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                     onChange={(e) => {
                       const val = e.target.value;
                       setActivityResult(val);
-                      const found = master.activityResults.find((r) => r.name === val);
+                      const found = master.activityResults.find((r) => r.activityResultId === val);
                       if (found) setStatusAfter(found.status);
                     }}
                     required
@@ -527,7 +542,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                   >
                     <option value="">-- Please select activity result --</option>
                     {master.activityResults.map((r) => (
-                      <option key={r.activityResultId} value={r.name}>
+                      <option key={r.activityResultId} value={r.activityResultId}>
                         {r.name} - [ {r.status.toUpperCase()} ]
                       </option>
                     ))}
@@ -607,7 +622,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                         onChange={(e) => handleSelectPhoto(e.target.files?.[0] || null)}
                       />
                     </label>
-                    <span className="text-[11px] text-[#6B7280]">JPG / PNG maks. 5 MB · Tanpa watermark web</span>
+                    <span className="text-[11px] text-[#6B7280]">JPG / PNG maks. 6 MB · Tanpa watermark web</span>
                   </div>
 
                   {photo && (
@@ -658,7 +673,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                 {(statusAfter === 'Pending' || !canEdit) && (
                   <div>
                     <label className="block text-[12px] font-medium text-[#374151] mb-1">
-                      Next Action Date (Wajib untuk status Pending)
+                      Next Action Date (Opsional)
                     </label>
                     <input
                       type="date"
@@ -857,6 +872,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <img
                                   src={url}
+                                  onError={() => refreshExpiredPhoto(url)}
                                   alt={a.visitPhotoName || `Foto Bukti Visit ${pIdx + 1}`}
                                   className="w-10 h-10 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
                                 />

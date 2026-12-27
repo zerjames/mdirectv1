@@ -51,8 +51,7 @@ public class ActivityService {
             .state(id, lock)
             .orElseThrow(() -> BusinessException.notFound("Lead tidak ditemukan."));
     access.requireOwner(actor, lead);
-    if (lead.statusClass().equals("CLOSED")
-        || (lead.expiredDate() != null && lead.expiredDate().isBefore(LocalDate.now(clock))))
+    if (!lead.canFollowUp(LocalDate.now(clock)))
       throw BusinessException.conflict("Lead sudah selesai atau melewati batas aktif.");
     return lead;
   }

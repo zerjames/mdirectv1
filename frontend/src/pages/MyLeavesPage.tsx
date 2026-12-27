@@ -41,9 +41,9 @@ export function MyLeavesPage({
     setLoading(true);
     try {
       const [masterRes, myRes, appRes] = await Promise.all([
-        api.master().catch(() => null),
-        api.myLeaves().catch(() => []),
-        isSpv ? api.teamLeaveApprovals().catch(() => []) : Promise.resolve([]),
+        api.master(),
+        api.myLeaves(),
+        isSpv ? api.teamLeaveApprovals() : Promise.resolve([]),
       ]);
       if (masterRes?.leaveTypes && masterRes.leaveTypes.length > 0) {
         setLeaveTypes(masterRes.leaveTypes);
@@ -51,6 +51,8 @@ export function MyLeavesPage({
       }
       setMyLeaves(myRes);
       setTeamApprovals(appRes);
+    } catch (error) {
+      setFeedback({ type: 'error', text: 'Gagal memuat riwayat/persetujuan: ' + (error instanceof Error ? error.message : 'Server tidak dapat dihubungi.') });
     } finally {
       setLoading(false);
     }

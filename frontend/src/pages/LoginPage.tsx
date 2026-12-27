@@ -4,7 +4,7 @@ import { api, setToken, User } from '../api';
 
 export function LoginPage({ onSuccess }: { onSuccess: (u: User) => void }) {
   const [identifier, setIdentifier] = useState('demo.sales1');
-  const [password, setPassword] = useState('010101');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showSandbox, setShowSandbox] = useState(true);
@@ -137,7 +137,7 @@ export function LoginPage({ onSuccess }: { onSuccess: (u: User) => void }) {
               onClick={() => setShowSandbox(!showSandbox)}
               className="w-full min-h-[42px] px-3.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] flex items-center justify-between text-[12.5px] font-semibold text-white transition-colors"
             >
-              <span>Akun Uji Coba Lokal (Demo 36-Tabel)</span>
+              <span>Akun Uji Coba Lokal (Data Lokal)</span>
               <ChevronDown className={`w-4 h-4 transition-transform ${showSandbox ? 'rotate-180' : ''}`} />
             </button>
             {showSandbox && (
@@ -146,45 +146,45 @@ export function LoginPage({ onSuccess }: { onSuccess: (u: User) => void }) {
                   type="button"
                   onClick={() => {
                     setIdentifier('demo.sales1');
-                    setPassword('010101');
+                    setPassword('');
                   }}
                   className="p-2.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-left text-[12px] text-white transition-colors"
                 >
                   <div className="font-semibold text-white">RM Cabang A (demo.sales1)</div>
-                  <div className="text-[#E9D5FF]">DEMO-SALES-1 · Pass: 010101</div>
+                  <div className="text-[#E9D5FF]">DEMO-SALES-1 · Isi password</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setIdentifier('demo.head1');
-                    setPassword('010101');
+                    setPassword('');
                   }}
                   className="p-2.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-left text-[12px] text-white transition-colors"
                 >
                   <div className="font-semibold text-white">BM / SPV A (demo.head1)</div>
-                  <div className="text-[#E9D5FF]">DEMO-HEAD-1 · Pass: 010101</div>
+                  <div className="text-[#E9D5FF]">DEMO-HEAD-1 · Isi password</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setIdentifier('demo.sales2');
-                    setPassword('010101');
+                    setPassword('');
                   }}
                   className="p-2.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-left text-[12px] text-white transition-colors"
                 >
                   <div className="font-semibold text-white">RM Cabang B (demo.sales2)</div>
-                  <div className="text-[#E9D5FF]">DEMO-SALES-2 · Pass: 010101</div>
+                  <div className="text-[#E9D5FF]">DEMO-SALES-2 · Isi password</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setIdentifier('demo.hq1');
-                    setPassword('010101');
+                    setPassword('');
                   }}
                   className="p-2.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-left text-[12px] text-white transition-colors"
                 >
                   <div className="font-semibold text-white">Monitoring HQ (demo.hq1)</div>
-                  <div className="text-[#E9D5FF]">DEMO-HQ-1 · Pass: 010101</div>
+                  <div className="text-[#E9D5FF]">DEMO-HQ-1 · Isi password</div>
                 </button>
               </div>
             )}

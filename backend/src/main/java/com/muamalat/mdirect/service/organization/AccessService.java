@@ -33,6 +33,12 @@ public class AccessService {
     return Set.copyOf(ids);
   }
 
+  public void requireMonitoring(AccessScope scope) {
+    if (!scope.canMonitor()
+        && !organizations.supervisors(Set.of(scope.actorId())).contains(scope.actorId()))
+      throw BusinessException.forbidden();
+  }
+
   public boolean canView(AccessScope scope, LeadState lead) {
     return scope.ownerIds().contains(lead.ownerId()) || scope.unitIds().contains(lead.unitId());
   }

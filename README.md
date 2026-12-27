@@ -4,9 +4,11 @@ React + TypeScript (Vite), Java 21 / Spring Boot 3.4, PostgreSQL, Flyway, dan Mi
 
 ## Arsitektur
 
-Browser ? Nginx ? controller ? service ? repository ? PostgreSQL. Repository memakai jOOQ untuk query terstruktur dan Spring JDBC untuk query kompleks; keduanya memakai satu datasource dan transaksi Spring. File diunggah ke MinIO privat: database hanya menyimpan object key dan API memberikan URL sementara.
+Browser → Nginx → controller → service → repository → PostgreSQL. Repository memakai jOOQ untuk query terstruktur dan Spring JDBC untuk query kompleks; keduanya memakai satu datasource dan transaksi Spring. File diunggah ke MinIO privat: database hanya menyimpan object key dan API memberikan URL sementara.
 
 Frontend Docker menyajikan hasil build React melalui Nginx dan meneruskan `/api/` ke backend. Saat `npm run dev`, Vite menjalankan frontend dan proxy API. Backend disusun per layer lalu fitur: `controller`, `dto/request`, `dto/response`, `model`, `service`, `repository`, `mapper`, `security`, `config`, dan `job`.
+
+Integrasi frontend mempertahankan desain existing. Payload memakai ID master; label tetap nama. `GET /api/v1/leads` default-nya lead milik sendiri, sedangkan `scope=team` meminta seluruh lead dalam cakupan monitoring dan memerlukan hak monitoring. Dashboard memakai cakupan tersebut dan summary API. Sesi kedaluwarsa mengembalikan pengguna ke login; kegagalan API ditampilkan melalui feedback existing.
 
 - Migration: `backend/src/main/resources/db/migration/V1__initial_schema.sql` (35 tabel aplikasi).
 - Master seed: `backend/src/main/resources/db/seed/init_seed.sql`.
@@ -68,12 +70,13 @@ Akun dan penempatan organisasi harus disediakan dari data existing/proses admini
 
 ## Swagger dan kontrak API
 
-Swagger UI di backend memakai JavaScript dan spesifikasi OpenAPI yang dihasilkan dari controller/DTO melalui springdoc 2.8.14. Versi dipin untuk kompatibilitas dengan Spring Boot 3.4.3; springdoc 2.8.15+ memiliki perubahan resource mapping yang bermasalah pada kombinasi ini. Tidak ada halaman baru pada frontend aplikasi.
+Swagger UI di backend memakai JavaScript dan spesifikasi OpenAPI yang dihasilkan dari controller/DTO melalui springdoc 2.8.14. Versi dipin untuk kompatibilitas dengan Spring Boot 3.4.3; pengujian springdoc 2.8.17 menemukan masalah resource mapping pada kombinasi ini. Tidak ada halaman baru pada frontend aplikasi.
 
 1. Buka Swagger UI dan jalankan `POST /api/v1/auth/login` dengan username/sales account serta password yang benar.
 2. Salin field `token` dari respons. Klik **Authorize**, masukkan token tanpa awalan `Bearer`, lalu jalankan endpoint sesuai hak akun.
-3. Gunakan endpoint follow-up multipart untuk foto/geotag, leave JSON atau multipart untuk lampiran, dan report export untuk XLSX. Foto maksimal 6 MB/file, total request maksimal 12 MB.
-4. Logout hanya mengakhiri session token yang digunakan. Token Swagger tidak dipertahankan setelah reload.
+3. Ambil ID/kode master yang valid dari `GET /api/v1/master` sebelum membuat lead atau follow-up; jangan kirim nilai contoh `string` sebagai ID master.
+4. Gunakan endpoint follow-up multipart untuk foto/geotag, leave JSON atau multipart untuk lampiran, dan report export untuk XLSX. Foto maksimal 6 MB/file, total request maksimal 12 MB.
+5. Logout hanya mengakhiri session token yang digunakan. Token Swagger tidak dipertahankan setelah reload.
 
 Dokumentasi memuat request, response, filter, file, dan error. Endpoint login/health tidak memerlukan token; dokumentasi yang terbuka tidak membuka akses endpoint bisnis. Contoh tidak memuat kredensial atau token nyata. Untuk menonaktifkan UI dan JSON, set `OPENAPI_ENABLED=false` lalu recreate backend.
 
@@ -99,5 +102,18 @@ Pemeriksaan backend memerlukan Docker dan memakai PostgreSQL/MinIO terisolasi, b
 ```powershell
 docker compose run --rm checks
 ```
+
+Pemeriksaan frontend dijalankan dari folder `frontend`:
+
+```powershell
+npm ci
+npm run build
+npm run test:design
+npm run test:e2e
+```
+
+`test:design` memeriksa struktur JSX, atribut class/style, dan CSS terhadap baseline desain. `test:e2e` memakai Playwright; pada Windows menggunakan Edge terpasang, pada Linux jalankan `npx playwright install --with-deps chromium` terlebih dahulu. Docker harus aktif dan image MinIO tersedia. Jalankan test dari clone dengan histori Git lengkap agar image frontend sebelum integrasi dapat dibangun untuk perbandingan visual.
+
+UI test membuat project Compose `mdirect-e2e`, database `mdirect_e2e`, bucket, container, dan volume tersendiri. Port default test: frontend 33100, frontend baseline 33101, backend 38100, PostgreSQL 35434, MinIO 39100/39101; pastikan port tersebut kosong. Kredensial test disimpan pada file sementara di luar repo. Fixture SQL menolak berjalan pada database selain `mdirect_e2e`. Stack test dibersihkan setelah selesai; database dan volume aplikasi existing tidak dipakai. Tidak ada akun demo baru pada seed aplikasi.
 
 Upload dilakukan di luar transaksi database; kegagalan transaksi memicu cleanup object best effort dan kegagalannya dicatat pada log. URL media berlaku sementara, default 15 menit.

@@ -88,6 +88,15 @@ public class LeadService {
   }
 
   @Transactional(readOnly = true)
+  public List<LeadResponse> teamList(UUID actor, String status, String reference, String client) {
+    var scope = access.scope(actor);
+    access.requireMonitoring(scope);
+    return queries.list(scope, null, status, reference, client, LocalDate.now(clock)).stream()
+        .map(mapper::response)
+        .toList();
+  }
+
+  @Transactional(readOnly = true)
   public LeadDetailResponse detail(UUID actor, UUID id) {
     var lead = state(id, false);
     var scope = access.scope(actor);
@@ -96,7 +105,7 @@ public class LeadService {
     var events = queries.events(id).stream().map(mapper::event).toList();
     return new LeadDetailResponse(
         response(id),
-        actor.equals(lead.ownerId()),
+        actor.equals(lead.ownerId()) && lead.canFollowUp(LocalDate.now(clock)),
         access.canReassign(scope, lead),
         activities,
         events,

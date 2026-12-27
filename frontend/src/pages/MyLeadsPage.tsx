@@ -21,7 +21,7 @@ import {
   X,
   Crown,
 } from 'lucide-react';
-import { api, AssignableRm, Lead, MasterData, User, formatDateID, formatIDR } from '../api';
+import { api, AssignableRm, Lead, MasterData, User, reportApiError, formatDateID, formatIDR } from '../api';
 import {
   getLeadPriorityScore,
   getMasterPriorityTokens,
@@ -296,6 +296,8 @@ export function MyLeadsPage({
         }
         return Array.from(next).sort((a, b) => a.localeCompare(b));
       });
+    } catch (error) {
+      reportApiError(error);
     } finally {
       setLoading(false);
     }
@@ -306,7 +308,7 @@ export function MyLeadsPage({
   }, [initialQuickFilter]);
 
   useEffect(() => {
-    api.master().then(setMaster).catch(() => {});
+    api.master().then(setMaster).catch(reportApiError);
   }, []);
 
   useEffect(() => {
@@ -341,8 +343,8 @@ export function MyLeadsPage({
       .then((list) => {
         if (active) setRmOptions(list);
       })
-      .catch(() => {
-        if (active) setRmOptions([]);
+      .catch((error) => {
+        if (active) { setRmOptions([]); reportApiError(error); }
       })
       .finally(() => {
         if (active) setLoadingRms(false);
@@ -352,11 +354,15 @@ export function MyLeadsPage({
     };
   }, [canQuickReassign]);
 
-  function openReassignModal(lead: Lead) {
-    setReassignTargetLead(lead);
-    setReassignRmId('');
-    setReassignReason('');
-    setReassignError('');
+  async function openReassignModal(lead: Lead) {
+    try {
+      const detail = await api.leadDetail(lead.leadId);
+      if (!detail.canReassign) { window.alert('Anda tidak memiliki akses memindahkan lead ini.'); return; }
+      setReassignTargetLead(detail.lead);
+      setReassignRmId('');
+      setReassignReason('');
+      setReassignError('');
+    } catch (error) { reportApiError(error); }
   }
 
   function closeReassignModal() {

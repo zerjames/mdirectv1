@@ -62,6 +62,7 @@ interface VisitMapCardProps {
   rangeLabel: string;
   loading?: boolean;
   onOpenLead: (leadId: string) => void;
+  onPhotoExpired?: () => void;
 }
 
 type StatusFilter = 'ALL' | 'Pending' | 'Closed';
@@ -245,14 +246,26 @@ export function VisitMapCard({
   rangeLabel,
   loading = false,
   onOpenLead,
+  onPhotoExpired,
 }: VisitMapCardProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const refreshedPhotos = useRef(new Map<string, number>());
   const [selectedBranch, setSelectedBranch] = useState<string>('ALL');
   const [selectedRm, setSelectedRm] = useState<string>('ALL');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
+
+  function refreshPhoto(url?: string | null) {
+    if (!url || !onPhotoExpired) return false;
+    const key = new URL(url, window.location.href).pathname;
+    const previous = refreshedPhotos.current.get(key);
+    if (previous !== undefined && Date.now() - previous < 60_000) return false;
+    refreshedPhotos.current.set(key, Date.now());
+    onPhotoExpired();
+    return true;
+  }
 
   const mapSectionRef = useRef<HTMLElement | null>(null);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -921,10 +934,11 @@ export function VisitMapCard({
               <div className="rounded-lg overflow-hidden border border-[#E5E7EB] bg-white">
                 <img
                   src={selectedVisit.photoPath}
+                  onLoad={(e) => { if (e.currentTarget.parentElement) e.currentTarget.parentElement.style.display = ''; }}
                   alt={`Foto bukti visit ${selectedVisit.clientName}`}
                   className="w-full h-[150px] object-cover"
                   onError={(e) => {
-                    (e.currentTarget.parentElement as HTMLElement).style.display = 'none';
+                    if (!refreshPhoto(selectedVisit.photoPath)) (e.currentTarget.parentElement as HTMLElement).style.display = 'none';
                   }}
                 />
               </div>
@@ -1088,10 +1102,11 @@ export function VisitMapCard({
                       {v.photoPath && (
                         <img
                           src={v.photoPath}
+                          onLoad={(e) => { e.currentTarget.style.display = ''; }}
                           alt={v.clientName}
                           className="w-11 h-11 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
                           onError={(e) => {
-                            e.currentTarget.style.display = 'none';
+                            if (!refreshPhoto(v.photoPath)) e.currentTarget.style.display = 'none';
                           }}
                         />
                       )}

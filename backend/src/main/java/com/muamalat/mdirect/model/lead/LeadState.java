@@ -10,4 +10,8 @@ public record LeadState(
     UUID statusId,
     String statusClass,
     LocalDate dueDate,
-    LocalDate expiredDate) {}
+    LocalDate expiredDate) {
+  public boolean canFollowUp(LocalDate today) {
+    return !"CLOSED".equals(statusClass) && (expiredDate == null || !expiredDate.isBefore(today));
+  }
+}

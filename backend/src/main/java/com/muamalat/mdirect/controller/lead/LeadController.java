@@ -2,8 +2,11 @@ package com.muamalat.mdirect.controller.lead;
 
 import com.muamalat.mdirect.dto.request.lead.*;
 import com.muamalat.mdirect.dto.response.lead.*;
+import com.muamalat.mdirect.exception.BusinessException;
 import com.muamalat.mdirect.service.lead.LeadService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.*;
@@ -26,8 +29,15 @@ public class LeadController {
       Authentication actor,
       @RequestParam(required = false) String status,
       @RequestParam(required = false) String ref,
-      @RequestParam(required = false) String client) {
+      @RequestParam(required = false) String client,
+      @Parameter(
+              description = "my: lead milik sendiri; team: seluruh lead dalam cakupan monitoring",
+              schema = @Schema(allowableValues = {"my", "team"}))
+          @RequestParam(defaultValue = "my")
+          String scope) {
     UUID user = UUID.fromString(actor.getName());
+    if (scope.equals("team")) return service.teamList(user, status, ref, client);
+    if (!scope.equals("my")) throw BusinessException.badRequest("Scope harus my atau team.");
     return service.list(user, user, status, ref, client);
   }
 

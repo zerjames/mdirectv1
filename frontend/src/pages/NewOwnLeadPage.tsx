@@ -8,6 +8,7 @@ export function NewOwnLeadPage({ onBack, onCreated }: { onBack: () => void; onCr
   const [customerCategoryId, setCustomerCategoryId] = useState('');
   const [segmentId, setSegmentId] = useState('');
   const [productId, setProductId] = useState('');
+  const [leadTypeId, setLeadTypeId] = useState('');
   const [categories, setCategories] = useState<MasterItem[]>([]);
   const [segments, setSegments] = useState<MasterItem[]>([]);
   const [products, setProducts] = useState<MasterItem[]>([]);
@@ -20,6 +21,9 @@ export function NewOwnLeadPage({ onBack, onCreated }: { onBack: () => void; onCr
     api
       .master()
       .then((m) => {
+        const ownLead = m.leadTypes?.find(type => type.code === 'OWN_LEAD');
+        setLeadTypeId(ownLead?.id || '');
+        if (!ownLead) setError('Master Own Lead belum tersedia. Jalankan seed master sebelum membuat lead.');
         const cats = m.customerCategories || [];
         setCategories(cats);
         const defaultCat = cats.find((c) => c.code === 'INDIVIDU') || cats[0];
@@ -39,6 +43,10 @@ export function NewOwnLeadPage({ onBack, onCreated }: { onBack: () => void; onCr
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    if (!leadTypeId) {
+      setError('Master Own Lead belum tersedia. Muat ulang setelah seed master dijalankan.');
+      return;
+    }
     setSaving(true);
     try {
       await api.createLead({
@@ -47,6 +55,7 @@ export function NewOwnLeadPage({ onBack, onCreated }: { onBack: () => void; onCr
         customerCategoryId,
         segmentId,
         productId,
+        leadTypeId,
         currencyCode: 'IDR',
         amount: Number(amount || 0),
         remarks,

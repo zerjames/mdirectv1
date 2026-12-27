@@ -112,7 +112,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: mdirect-backend
+    container_name: ${BACKEND_CONTAINER_NAME:-mdirect-backend}
     restart: unless-stopped
     depends_on:
       flyway:
@@ -125,6 +125,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       APP_JWT_SECRET: ${APP_JWT_SECRET:-}
       OPENAPI_ENABLED: ${OPENAPI_ENABLED:-true}
+      LEAD_EXPIRY_JOB_ENABLED: ${LEAD_EXPIRY_JOB_ENABLED:-true}
       MINIO_ENDPOINT: http://minio:9000
       MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://127.0.0.1:9010}
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-mdirect-admin}
@@ -139,7 +140,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: mdirect-frontend
+    container_name: ${FRONTEND_CONTAINER_NAME:-mdirect-frontend}
     restart: unless-stopped
     depends_on:
       - backend

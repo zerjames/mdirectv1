@@ -314,21 +314,64 @@ export function setToken(t: string | null) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
-async function req<T>(path: string, options: RequestInit = {}): Promise<T> {
+export const SESSION_EXPIRED_EVENT = 'mdirect:session-expired';
+
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export function reportApiError(error: unknown) {
+  if (error instanceof ApiError && error.status === 401) return;
+  window.alert(error instanceof Error ? error.message : 'Tidak dapat memuat data dari server.');
+}
+
+async function request(path: string, options: RequestInit = {}): Promise<Response> {
   const token = getToken();
-  const headers: Record<string, string> = {
-    ...(options.headers as Record<string, string> | undefined),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  if (!(options.body instanceof FormData) && !headers['Content-Type']) {
-    headers['Content-Type'] = 'application/json';
+  const headers = new Headers(options.headers);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
   }
-  const res = await fetch(path, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(path, { ...options, headers });
+  } catch {
+    throw new ApiError(0, 'Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.');
+  }
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ message: 'Terjadi kesalahan server' }));
-    throw new Error(err.message || `HTTP ${res.status}`);
+    const fallback: Record<number, string> = {
+      401: 'Sesi login sudah berakhir. Silakan login kembali.',
+      403: 'Anda tidak memiliki akses untuk tindakan ini.',
+      409: 'Data telah berubah. Muat ulang sebelum mencoba lagi.',
+      413: 'File melebihi batas ukuran upload.',
+    };
+    const err = await res.json().catch(() => null);
+    if (res.status === 401 && path !== '/api/v1/auth/login' && getToken() === token) {
+      setToken(null);
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
+    throw new ApiError(res.status, err?.message || fallback[res.status] || 'Terjadi kesalahan server.');
   }
-  return res.json();
+  return res;
+}
+
+async function req<T>(path: string, options: RequestInit = {}): Promise<T> {
+  return (await request(path, options)).json();
+}
+
+export interface CreateLeadInput {
+  referenceNo: string;
+  clientName: string;
+  customerCategoryId: string;
+  segmentId: string;
+  productId: string;
+  leadTypeId: string;
+  currencyCode: string;
+  amount: number;
+  remarks?: string;
 }
 
 export const api = {
@@ -338,7 +381,7 @@ export const api = {
       body: JSON.stringify({ identifier, password }),
     }),
   logout: () =>
-    req<{ message: string }>('/api/v1/auth/logout', { method: 'POST' }).catch(() => ({ message: 'ok' })),
+    req<{ message: string }>('/api/v1/auth/logout', { method: 'POST' }),
   me: () => req<User>('/api/v1/auth/me'),
   master: () => req<MasterData>('/api/v1/master'),
   todayAttendance: () => req<AttendanceRecord>('/api/v1/attendance/today'),
@@ -366,8 +409,9 @@ export const api = {
     const qs = q.toString();
     return req<DashboardSummary>(`/api/v1/dashboard/summary${qs ? `?${qs}` : ''}`);
   },
-  myLeads: (params?: { status?: string; ref?: string; client?: string }) => {
+  myLeads: (params?: { status?: string; ref?: string; client?: string; scope?: 'my' | 'team' }) => {
     const q = new URLSearchParams();
+    if (params?.scope) q.set('scope', params.scope);
     if (params?.status) q.set('status', params.status);
     if (params?.ref) q.set('ref', params.ref);
     if (params?.client) q.set('client', params.client);
@@ -378,7 +422,7 @@ export const api = {
     req<{ overdueCount: number; pendingCount: number; doneCount: number; totalActive: number; items: Lead[] }>(
       '/api/v1/leads/follow-up'
     ),
-  createLead: (payload: Record<string, unknown>) =>
+  createLead: (payload: CreateLeadInput) =>
     req<Lead>('/api/v1/leads', { method: 'POST', body: JSON.stringify(payload) }),
   leadDetail: (leadId: string) =>
     req<{
@@ -434,11 +478,7 @@ export const api = {
     return req<VisitMapApiItem[]>(`/api/v1/team/visits${qs ? `?${qs}` : ''}`);
   },
   downloadReport: async (scope: 'my' | 'team') => {
-    const token = getToken();
-    const res = await fetch(`/api/v1/reports/export?scope=${scope}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (!res.ok) throw new Error('Gagal mengunduh report XLSX');
+    const res = await request(`/api/v1/reports/export?scope=${scope}`);
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
