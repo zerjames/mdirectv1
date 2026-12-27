@@ -3,11 +3,14 @@ package com.muamalat.mdirect.controller.lead;
 import com.muamalat.mdirect.dto.request.lead.*;
 import com.muamalat.mdirect.dto.response.lead.*;
 import com.muamalat.mdirect.service.lead.LeadService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.*;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+@Tag(name = "Leads")
 @RestController
 @RequestMapping("/api/v1/leads")
 public class LeadController {
@@ -17,6 +20,7 @@ public class LeadController {
     this.service = service;
   }
 
+  @Operation(summary = "Daftar leads dalam cakupan akses")
   @GetMapping
   public List<LeadResponse> mine(
       Authentication actor,
@@ -27,22 +31,26 @@ public class LeadController {
     return service.list(user, user, status, ref, client);
   }
 
+  @Operation(summary = "Antrean follow-up pengguna")
   @GetMapping("/follow-up")
   public FollowUpQueueResponse followUp(Authentication actor) {
     return service.followUpQueue(UUID.fromString(actor.getName()));
   }
 
   @PostMapping
+  @Operation(summary = "Buat Own Lead")
   public LeadResponse create(Authentication actor, @Valid @RequestBody CreateLeadRequest request) {
     return service.create(UUID.fromString(actor.getName()), request);
   }
 
   @GetMapping("/{leadId}")
+  @Operation(summary = "Detail lead, aktivitas, pipeline, dan komentar")
   public LeadDetailResponse detail(Authentication actor, @PathVariable UUID leadId) {
     return service.detail(UUID.fromString(actor.getName()), leadId);
   }
 
   @PostMapping("/{leadId}/reassign")
+  @Operation(summary = "Pindahkan lead ke RM dalam cakupan")
   public ReassignResponse reassign(
       Authentication actor,
       @PathVariable UUID leadId,
@@ -51,6 +59,7 @@ public class LeadController {
   }
 
   @PostMapping("/{leadId}/comments")
+  @Operation(summary = "Tambahkan komentar lead")
   public CommentCreatedResponse comment(
       Authentication actor, @PathVariable UUID leadId, @Valid @RequestBody CommentRequest request) {
     return service.comment(UUID.fromString(actor.getName()), leadId, request);

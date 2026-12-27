@@ -334,6 +334,40 @@ class BackendIT {
   }
 
   @Test
+  void openApiDocumentsAuthenticationFilesAndReportsWithoutExposingInternalModels()
+      throws Exception {
+    var result = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
+    var spec = json.readTree(result.getResponse().getContentAsString());
+    assertEquals("bearer", spec.at("/components/securitySchemes/bearerAuth/scheme").asText());
+    assertTrue(
+        spec.path("paths").path("/api/v1/auth/login").path("post").path("security").isEmpty());
+    assertFalse(spec.path("paths").path("/api/v1/leads").path("get").path("security").isEmpty());
+    var leaveContent =
+        spec.path("paths").path("/api/v1/leaves").path("post").path("requestBody").path("content");
+    assertTrue(leaveContent.has("application/json"));
+    assertTrue(leaveContent.has("multipart/form-data"));
+    assertTrue(
+        spec.path("paths")
+            .path("/api/v1/leads/{leadId}/follow-up")
+            .path("post")
+            .path("requestBody")
+            .path("content")
+            .has("multipart/form-data"));
+    assertTrue(
+        spec.path("paths")
+            .path("/api/v1/reports/export")
+            .path("get")
+            .path("responses")
+            .path("200")
+            .path("content")
+            .has("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+    assertFalse(spec.toString().contains("passwordHash"));
+    assertFalse(spec.toString().contains("integration-only"));
+    mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+    mvc.perform(get("/api/v1/leads")).andExpect(status().isUnauthorized());
+  }
+
+  @Test
   void masterAndCreateLeadPreserveFrontendContract() throws Exception {
     String auth = bearer("sales1");
     mvc.perform(get("/api/v1/master").header("Authorization", auth))

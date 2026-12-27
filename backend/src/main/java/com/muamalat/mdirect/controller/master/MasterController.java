@@ -2,8 +2,11 @@ package com.muamalat.mdirect.controller.master;
 
 import com.muamalat.mdirect.dto.response.master.MasterResponse;
 import com.muamalat.mdirect.service.master.MasterService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.*;
 
+@Tag(name = "Master data")
 @RestController
 @RequestMapping("/api/v1/master")
 public class MasterController {
@@ -14,6 +17,7 @@ public class MasterController {
   }
 
   @GetMapping
+  @Operation(summary = "Pilihan data master aktif")
   public MasterResponse all() {
     return service.all();
   }
