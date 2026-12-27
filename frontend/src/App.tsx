@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { api, getToken, setToken, User } from './api';
+import { api, getToken, setToken, User, reportApiError, SESSION_EXPIRED_EVENT } from './api';
 import { Layout, NavKey } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -266,6 +266,32 @@ export default function App() {
   const [cutoffTime, setCutoffTime] = useState<string>('17:00');
   const [checkInBypassedForLeave, setCheckInBypassedForLeave] = useState<boolean>(false);
 
+  const clearSession = useCallback(() => {
+    setToken(null);
+    setUser(null);
+    setMyLeadCount(0);
+    setSelectedLeadMeta(null);
+    setSelectedDownlineName('');
+    setSelectedDownlineNik('');
+    setSelectedLeadId(null);
+    setMyLeadsQuickFilter('all');
+    setCheckInRecord(null);
+    setCheckInBypassedForLeave(false);
+    setPage('dashboard');
+    setReturnPage('dashboard');
+    try {
+      sessionStorage.removeItem(ROUTE_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    window.history.replaceState(null, '', '/');
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener(SESSION_EXPIRED_EVENT, clearSession);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, clearSession);
+  }, [clearSession]);
+
   const applyRoute = useCallback((next: RouteState, historyMode: 'push' | 'replace' | 'none' = 'push') => {
     const normalized: RouteState = {
       ...next,
@@ -294,7 +320,7 @@ export default function App() {
     api
       .myLeads({ status: 'ACTIVE' })
       .then((list) => setMyLeadCount(list.length))
-      .catch(() => setMyLeadCount(0));
+      .catch(reportApiError);
   }, []);
 
   const syncAttendanceFromDb = useCallback(async (u: User, activeCutoff: string) => {
@@ -323,7 +349,8 @@ export default function App() {
       } else {
         setCheckInRecord(null);
       }
-    } catch {
+    } catch (error) {
+      reportApiError(error);
       if (u.attendanceToday) {
         const todayKey = getWibDateKey();
         const dt = u.attendanceCheckedInAt ? new Date(u.attendanceCheckedInAt) : new Date();
@@ -360,12 +387,12 @@ export default function App() {
             activeCutoff = m.settings.cutoff_time;
             setCutoffTime(activeCutoff);
           }
-        } catch {
-          // ignore
+        } catch (error) {
+          reportApiError(error);
         }
         await syncAttendanceFromDb(u, activeCutoff);
       })
-      .catch(() => setToken(null))
+      .catch(reportApiError)
       .finally(() => setChecking(false));
   }, [applyRoute, refreshMyLeadCount, syncAttendanceFromDb]);
 
@@ -415,8 +442,8 @@ export default function App() {
               activeCutoff = m.settings.cutoff_time;
               setCutoffTime(activeCutoff);
             }
-          } catch {
-            // ignore
+          } catch (error) {
+            reportApiError(error);
           }
           await syncAttendanceFromDb(u, activeCutoff);
         }}
@@ -485,25 +512,13 @@ export default function App() {
         refreshMyLeadCount();
       }}
       onLogout={async () => {
-        await api.logout();
-        setToken(null);
-        setUser(null);
-        setMyLeadCount(0);
-        setSelectedLeadMeta(null);
-        setSelectedDownlineName('');
-        setSelectedDownlineNik('');
-        setSelectedLeadId(null);
-        setMyLeadsQuickFilter('all');
-        setCheckInRecord(null);
-        setCheckInBypassedForLeave(false);
-        setPage('dashboard');
-        setReturnPage('dashboard');
         try {
-          sessionStorage.removeItem(ROUTE_STORAGE_KEY);
-        } catch {
-          // ignore
+          await api.logout();
+        } catch (error) {
+          reportApiError(error);
+        } finally {
+          clearSession();
         }
-        window.history.replaceState(null, '', '/');
       }}
     >
       {page === 'dashboard' && (

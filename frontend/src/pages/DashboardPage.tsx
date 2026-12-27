@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   api,
+  reportApiError,
   DashboardSummary,
   formatDateID,
   formatIDR,
@@ -287,33 +288,17 @@ export function DashboardPage({
 
     async function loadBaseData() {
       try {
-        const masterRes = await api.master().catch(
-          (): MasterData => ({
-            activities: [],
-            activityResults: [],
-            segments: [],
-            products: [],
-            settings: {},
-          })
-        );
+        const masterRes = await api.master();
         if (!cancelled) setMaster(masterRes);
 
         if (isSpv) {
-          const teamRes = await api.monitoringTeam();
-          const rawMembers = teamRes.members || [];
-          const memberLeadResults = await Promise.allSettled(
-            rawMembers.map((m) => api.downlineLeads(m.userId, { status: 'ALL' }))
-          );
-
-          const combinedLeads: Lead[] = [];
-          const enriched: EnrichedTeamMember[] = rawMembers.map((m, idx) => {
-            const r = memberLeadResults[idx];
-            const mLeads = r.status === 'fulfilled' ? r.value.leads : [];
-            combinedLeads.push(...mLeads);
-            const overdueCount =
-              m.overdueCount ?? mLeads.filter((l) => isLeadOverdue(l, todayKey)).length;
-            return { ...m, overdueCount };
-          });
+          const [teamRes, combinedLeads] = await Promise.all([
+            api.monitoringTeam(), api.myLeads({ status: 'ALL', scope: 'team' }),
+          ]);
+          const enriched: EnrichedTeamMember[] = (teamRes.members || []).map((m) => ({
+            ...m,
+            overdueCount: m.overdueCount ?? combinedLeads.filter(l => l.ownerUserId === m.userId && isLeadOverdue(l, todayKey)).length,
+          }));
 
           if (!cancelled) {
             setMembers(enriched);
@@ -325,8 +310,8 @@ export function DashboardPage({
             setAllLeads(leadsRes);
           }
         }
-      } catch {
-        // Safe fallback
+      } catch (error) {
+        if (!cancelled) reportApiError(error);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -346,15 +331,17 @@ export function DashboardPage({
     async function loadRangeData() {
       try {
         const [sumRes, visitsRes] = await Promise.all([
-          api.dashboardSummary({ startDate, endDate }).catch(() => null),
+          api.dashboardSummary({ startDate, endDate }),
           isSpv
-            ? api.teamVisits({ startDate, endDate }).catch((): VisitMapApiItem[] => [])
+            ? api.teamVisits({ startDate, endDate })
             : Promise.resolve([] as VisitMapApiItem[]),
         ]);
         if (!cancelled) {
           setSummaryData(sumRes);
           if (isSpv) setApiVisits(visitsRes);
         }
+      } catch (error) {
+        if (!cancelled) reportApiError(error);
       } finally {
         if (!cancelled) setRangeLoading(false);
       }
@@ -840,16 +827,16 @@ export function DashboardPage({
   // Chart Y-axis & dashed benchmark line based on active seriesFilter
   const rmMultiplier = isSpv ? activityKpis.activeRmCount : 1;
   const chartBenchmark = useMemo(() => {
-    if (seriesFilter === 'call') return DAILY_CALL_TARGET * rmMultiplier;
-    if (seriesFilter === 'visit') return DAILY_VISIT_TARGET * rmMultiplier;
-    return DAILY_VISIT_TARGET * rmMultiplier; // Patokan Visit 2/hr per RM + Call benchmark shown clearly
-  }, [seriesFilter, rmMultiplier]);
+    if (seriesFilter === 'call') return activityKpis.callTarget * rmMultiplier;
+    if (seriesFilter === 'visit') return activityKpis.visitTarget * rmMultiplier;
+    return activityKpis.visitTarget * rmMultiplier;
+  }, [seriesFilter, rmMultiplier, activityKpis.callTarget, activityKpis.visitTarget]);
 
   const chartBenchmarkLabel = useMemo(() => {
-    if (seriesFilter === 'call') return `Patokan Call (${DAILY_CALL_TARGET * rmMultiplier}/hr)`;
-    if (seriesFilter === 'visit') return `Patokan Visit (${DAILY_VISIT_TARGET * rmMultiplier}/hr)`;
-    return isSpv ? `Target 10C·2V / RM` : `Target 10C·2V`;
-  }, [seriesFilter, rmMultiplier, isSpv]);
+    if (seriesFilter === 'call') return `Patokan Call (${activityKpis.callTarget * rmMultiplier}/hr)`;
+    if (seriesFilter === 'visit') return `Patokan Visit (${activityKpis.visitTarget * rmMultiplier}/hr)`;
+    return `Target ${activityKpis.callTarget}C·${activityKpis.visitTarget}V${isSpv ? ' / RM' : ''}`;
+  }, [seriesFilter, rmMultiplier, isSpv, activityKpis.callTarget, activityKpis.visitTarget]);
 
   const chartMaxVal = useMemo(() => {
     const maxData = Math.max(
@@ -1095,7 +1082,7 @@ export function DashboardPage({
                 <span className="text-[12px] text-[#6B7280] pl-1 tabular-nums">
                   {workMode === 'Leave'
                     ? 'Status Cuti — Target harian dikecualikan'
-                    : 'Target RM: 10 Call & 2 Visit / hari'}
+                    : `Target RM: ${activityKpis.callTarget} Call & ${activityKpis.visitTarget} Visit / hari`}
                 </span>
               </div>
 
@@ -1161,7 +1148,7 @@ export function DashboardPage({
                 <div className="text-[13px] text-[#4B5563] tabular-nums">
                   {workMode === 'Leave'
                     ? 'Status Cuti hari ini'
-                    : 'Target RM: 10 Call & 2 Visit / hari'}
+                    : `Target RM: ${activityKpis.callTarget} Call & ${activityKpis.visitTarget} Visit / hari`}
                 </div>
                 <button
                   type="button"
@@ -1388,10 +1375,10 @@ export function DashboardPage({
             </div>
             <div className="text-[12px] lg:text-[11px] text-[#4B5563] lg:text-[#6B7280] mt-1 tabular-nums truncate">
               <span className="hidden sm:inline">
-                {activityKpis.totalCalls} Call · {activityKpis.activeDays} hari aktif · Target 10/hr
+                {activityKpis.totalCalls} Call · {activityKpis.activeDays} hari aktif · Target {activityKpis.callTarget}/hr
               </span>
               <span className="sm:hidden">
-                {activityKpis.totalCalls} Call · Target 10/hr
+                {activityKpis.totalCalls} Call · Target {activityKpis.callTarget}/hr
               </span>
             </div>
           </div>
@@ -1406,10 +1393,10 @@ export function DashboardPage({
             </div>
             <div className="text-[12px] lg:text-[11px] text-[#4B5563] lg:text-[#6B7280] mt-1 tabular-nums truncate">
               <span className="hidden sm:inline">
-                {activityKpis.totalVisits} Visit · {activityKpis.activeDays} hari aktif · Target 2/hr
+                {activityKpis.totalVisits} Visit · {activityKpis.activeDays} hari aktif · Target {activityKpis.visitTarget}/hr
               </span>
               <span className="sm:hidden">
-                {activityKpis.totalVisits} Visit · Target 2/hr
+                {activityKpis.totalVisits} Visit · Target {activityKpis.visitTarget}/hr
               </span>
             </div>
           </div>
@@ -1449,10 +1436,10 @@ export function DashboardPage({
             </div>
             <div className="text-[12px] lg:text-[11px] text-[#4B5563] lg:text-[#6B7280] mt-1 tabular-nums truncate">
               <span className="hidden sm:inline">
-                {activityKpis.totalCalls} Call · {activityKpis.activeDays} hari aktif · Target 10/hr
+                {activityKpis.totalCalls} Call · {activityKpis.activeDays} hari aktif · Target {activityKpis.callTarget}/hr
               </span>
               <span className="sm:hidden">
-                {activityKpis.totalCalls} Call · Target 10/hr
+                {activityKpis.totalCalls} Call · Target {activityKpis.callTarget}/hr
               </span>
             </div>
           </div>
@@ -1467,10 +1454,10 @@ export function DashboardPage({
             </div>
             <div className="text-[12px] lg:text-[11px] text-[#4B5563] lg:text-[#6B7280] mt-1 tabular-nums truncate">
               <span className="hidden sm:inline">
-                {activityKpis.totalVisits} Visit · {activityKpis.activeDays} hari aktif · Target 2/hr
+                {activityKpis.totalVisits} Visit · {activityKpis.activeDays} hari aktif · Target {activityKpis.visitTarget}/hr
               </span>
               <span className="sm:hidden">
-                {activityKpis.totalVisits} Visit · Target 2/hr
+                {activityKpis.totalVisits} Visit · Target {activityKpis.visitTarget}/hr
               </span>
             </div>
           </div>
@@ -1895,6 +1882,7 @@ export function DashboardPage({
         <div className={mobileTab === 'peta' ? 'block' : 'hidden lg:block'}>
           <VisitMapCard
             visits={visitMapPoints}
+            onPhotoExpired={() => { api.teamVisits({ startDate, endDate }).then(setApiVisits).catch(reportApiError); }}
             rmOptions={visitMapRmOptions}
             branchOptions={visitMapBranchOptions}
             isMultiBranch={isMultiBranchSupervisor}
