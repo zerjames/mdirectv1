@@ -338,6 +338,14 @@ class BackendIT {
       throws Exception {
     var result = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
     var spec = json.readTree(result.getResponse().getContentAsString());
+    assertEquals("object", spec.at("/components/schemas/ApiError/type").asText());
+    assertEquals(
+        "string", spec.at("/components/schemas/ApiError/properties/message/type").asText());
+    for (var reference : spec.findValues("$ref")) {
+      String ref = reference.asText();
+      if (ref.startsWith("#/"))
+        assertFalse(spec.at(ref.substring(1)).isMissingNode(), "Unresolved OpenAPI reference: " + ref);
+    }
     assertEquals("bearer", spec.at("/components/securitySchemes/bearerAuth/scheme").asText());
     assertTrue(
         spec.path("paths").path("/api/v1/auth/login").path("post").path("security").isEmpty());

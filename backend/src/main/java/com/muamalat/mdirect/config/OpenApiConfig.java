@@ -29,15 +29,16 @@ public class OpenApiConfig {
                     new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
                         .scheme("bearer")
-                        .bearerFormat("JWT"))
-                .addSchemas(
-                    "ApiError", new ObjectSchema().addProperty("message", new StringSchema())));
+                        .bearerFormat("JWT")));
   }
 
   @Bean
   OpenApiCustomizer apiContract() {
-    return api ->
-        api.getPaths()
+    return api -> {
+      // Register together with its references so springdoc retains the shared error schema.
+      api.getComponents()
+          .addSchemas("ApiError", new ObjectSchema().addProperty("message", new StringSchema()));
+      api.getPaths()
             .forEach(
                 (path, item) ->
                     item.readOperationsMap()
@@ -77,6 +78,7 @@ public class OpenApiConfig {
                                   && (path.endsWith("/follow-up") || path.equals("/api/v1/leaves")))
                                 addError(operation, "413", "Media melebihi batas upload.");
                             }));
+    };
   }
 
   private static void addError(Operation operation, String code, String description) {
