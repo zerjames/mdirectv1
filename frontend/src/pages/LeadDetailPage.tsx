@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRightLeft,
   Lock,
@@ -28,6 +29,9 @@ import {
   formatDateTimeID,
   formatIDR,
 } from '../api';
+import { isLeadOverdue } from '../utils/leadPriority';
+import { isClosedBySystemLead } from '../utils/leadOutcome';
+import { getWibDateKey } from '../utils/checkInStorage';
 
 const RAW_COORD_REGEX = /-?\d{1,2}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}/;
 
@@ -62,10 +66,12 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
   const [canReassign, setCanReassign] = useState(false);
   const [rmOptions, setRmOptions] = useState<AssignableRm[]>([]);
   const [loadingRms, setLoadingRms] = useState(false);
+  const [reassignModalOpen, setReassignModalOpen] = useState(false);
   const [targetRmId, setTargetRmId] = useState('');
   const [reassignReason, setReassignReason] = useState('');
   const [reassigning, setReassigning] = useState(false);
-  const [reassignFeedback, setReassignFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [reassignModalError, setReassignModalError] = useState('');
+  const [reassignSuccessBanner, setReassignSuccessBanner] = useState('');
   const [activities, setActivities] = useState<LeadActivity[]>([]);
   const [pipeline, setPipeline] = useState<PipelineEntry[]>([]);
   const [comments, setComments] = useState<LeadComment[]>([]);
@@ -180,13 +186,26 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
   }
 
   useEffect(() => {
-    setReassignFeedback(null);
+    setReassignModalOpen(false);
+    setReassignModalError('');
+    setReassignSuccessBanner('');
     setTargetRmId('');
     setReassignReason('');
     mediaRefresh.current.clear();
     load().catch(reportApiError);
     api.master().then(setMaster).catch(reportApiError);
   }, [leadId]);
+
+  useEffect(() => {
+    if (!reassignModalOpen) return;
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !reassigning) {
+        setReassignModalOpen(false);
+      }
+    }
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [reassignModalOpen, reassigning]);
 
   const showReassignFeature = canReassign;
 
@@ -213,14 +232,24 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
     };
   }, [showReassignFeature]);
 
+  const todayKey = getWibDateKey(new Date());
+  const isClosed = Boolean(lead && (lead.status || '').trim().toLowerCase() === 'closed');
+  const isSystemClosed = Boolean(lead && isClosedBySystemLead(lead));
+  const isOverdue = Boolean(lead && isLeadOverdue(lead, todayKey));
+  const isOverdueOrSystemClosed = isOverdue || isSystemClosed;
+  const isLockedFollowUp = isClosed || isOverdueOrSystemClosed;
+  const effectiveCanEdit = canEdit && !isLockedFollowUp;
+
   const selectedActivity = master.activities.find((a) => a.activityId === activityType);
-  const isFaceToFace = !!selectedActivity?.requiresGeotag;
+  const selectedCategory =
+    selectedActivity?.category || (selectedActivity?.requiresGeotag ? 'VISIT' : 'CALL');
+  const isFaceToFace = selectedCategory === 'VISIT' || Boolean(selectedActivity?.requiresGeotag);
 
   useEffect(() => {
-    if (canEdit && isFaceToFace && gpsStatus === 'idle') {
+    if (effectiveCanEdit && isFaceToFace && gpsStatus === 'idle') {
       detectGps();
     }
-  }, [canEdit, isFaceToFace, gpsStatus]);
+  }, [effectiveCanEdit, isFaceToFace, gpsStatus]);
 
   function handleSelectPhoto(file: File | null) {
     if (file && (!file.size || file.size > 6 * 1024 * 1024 || !file.type.startsWith('image/') || file.type === 'image/svg+xml')) {
@@ -243,6 +272,15 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
   async function handleFollowUp(e: React.FormEvent) {
     e.preventDefault();
     setFeedback(null);
+    if (!effectiveCanEdit) {
+      setFeedback({
+        type: 'error',
+        text: isOverdueOrSystemClosed
+          ? 'Lead sudah melewati tenggat (Overdue / Closed By System) sehingga tidak dapat di-follow up lagi.'
+          : 'Lead sudah selesai atau bersifat read-only sehingga tidak dapat di-follow up.',
+      });
+      return;
+    }
     if (!activityType || !activityResult) {
       setFeedback({ type: 'error', text: 'Silakan pilih Activity dan Activity Result terlebih dahulu.' });
       return;
@@ -292,11 +330,24 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
     }
   }
 
+  function openReassignModal() {
+    setReassignModalError('');
+    setTargetRmId('');
+    setReassignReason('');
+    setReassignModalOpen(true);
+  }
+
+  function closeReassignModal() {
+    if (reassigning) return;
+    setReassignModalOpen(false);
+    setReassignModalError('');
+  }
+
   async function handleReassign(e: React.FormEvent) {
     e.preventDefault();
-    setReassignFeedback(null);
+    setReassignModalError('');
     if (!targetRmId) {
-      setReassignFeedback({ type: 'error', text: 'Silakan pilih akun RM tujuan terlebih dahulu.' });
+      setReassignModalError('Silakan pilih akun RM tujuan terlebih dahulu.');
       return;
     }
     setReassigning(true);
@@ -307,14 +358,14 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
       });
       setTargetRmId('');
       setReassignReason('');
+      setReassignModalOpen(false);
       await load().catch(reportApiError);
       onUpdated?.();
-      setReassignFeedback({
-        type: 'success',
-        text: `${res.message} Riwayat pemindahan otomatis tercatat pada Pipeline History.`,
-      });
+      setReassignSuccessBanner(
+        `${res.message} Riwayat pemindahan otomatis tercatat pada Pipeline History.`
+      );
     } catch (err: any) {
-      setReassignFeedback({ type: 'error', text: err.message || 'Gagal memindahkan lead ke RM tujuan.' });
+      setReassignModalError(err.message || 'Gagal memindahkan lead ke RM tujuan.');
     } finally {
       setReassigning(false);
     }
@@ -335,18 +386,36 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
     <div className="space-y-4">
       {/* Top Action Row */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <button
-          type="button"
-          onClick={onBack}
-          className="h-[34px] px-3.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-[12px] font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" /> Kembali
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            className="h-[36px] sm:h-[34px] px-3.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-[12px] font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Kembali
+          </button>
+
+          {showReassignFeature && (
+            <button
+              type="button"
+              onClick={openReassignModal}
+              className="h-[36px] sm:h-[34px] px-3.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-[12px] font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
+              <span>Pindahkan Lead</span>
+            </button>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
           <span className="px-2.5 py-1 rounded-full bg-[#FAF8FD] border border-[#DDD6FE] font-semibold text-[#5B2C91]">
             Status: {lead.status}
           </span>
+          {isOverdueOrSystemClosed && (
+            <span className="px-2.5 py-1 rounded-full bg-[#FEF2F2] border border-[#FECACA] font-semibold text-[#B91C1C]">
+              {isSystemClosed ? 'Overdue · Closed By System' : 'Overdue (Lewat Tenggat)'}
+            </span>
+          )}
           <span className="px-2.5 py-1 rounded-full bg-white border border-[#E5E7EB] font-medium text-[#374151]">
             Source: {lead.source}
           </span>
@@ -356,16 +425,47 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
         </div>
       </div>
 
-      {!canEdit && (
+      {reassignSuccessBanner && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-[10px] px-4 py-3 flex items-start justify-between gap-3 text-[12px] text-emerald-800 font-medium">
+          <div className="flex items-start gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <span className="break-words">{reassignSuccessBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReassignSuccessBanner('')}
+            aria-label="Tutup notifikasi pemindahan lead"
+            className="text-emerald-700 hover:text-emerald-900 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {isOverdueOrSystemClosed ? (
+        <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-[10px] px-4 py-3 flex items-start sm:items-center gap-2.5 text-[12px] text-[#B91C1C] font-medium">
+          <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5 sm:mt-0" />
+          <span>
+            Lead ini sudah melewati tenggat (Overdue / Closed By System) sehingga tidak dapat ditindaklanjuti (Follow Up) lagi. Anda tetap dapat melihat riwayat aktivitas dan komentar.
+          </span>
+        </div>
+      ) : isClosed ? (
+        <div className="bg-[#F9FAFB] border border-[#E5E7EB] rounded-[10px] px-4 py-3 flex items-start sm:items-center gap-2.5 text-[12px] text-[#374151] font-medium">
+          <Lock className="w-4 h-4 text-[#6B7280] shrink-0 mt-0.5 sm:mt-0" />
+          <span>
+            Lead ini sudah berstatus Closed sehingga form Follow Up dikunci. Anda tetap dapat melihat riwayat aktivitas dan komentar.
+          </span>
+        </div>
+      ) : !effectiveCanEdit ? (
         <div className="bg-white border border-[#E5E7EB] rounded-[10px] px-4 py-3 flex items-start sm:items-center gap-2.5 text-[12px] text-[#374151] font-medium">
           <Lock className="w-4 h-4 text-[#5B2C91] shrink-0 mt-0.5 sm:mt-0" />
           <span>
             {showReassignFeature
-              ? 'Mode Supervisor: Data follow-up bersifat read-only. Gunakan Pindahkan Lead ke RM Lain untuk mengalihkan kepemilikan lead atau Leads Comment untuk arahan coaching.'
+              ? 'Mode Supervisor: Data follow-up bersifat read-only. Gunakan tombol Pindahkan Lead untuk mengalihkan kepemilikan lead atau Leads Comment untuk arahan coaching.'
               : 'Mode Supervisor (Read-Only): Data leads & follow-up bersifat read-only. Gunakan Leads Comment untuk arahan coaching.'}
           </span>
         </div>
-      )}
+      ) : null}
 
       {/* 2-Column Content */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_374px] gap-5 items-start">
@@ -420,7 +520,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                         key={cat}
                         className={`inline-flex items-center gap-2 h-[36px] px-3 rounded-lg border text-[12px] ${
                           selected
-                            ? canEdit
+                            ? effectiveCanEdit
                               ? 'bg-[#FAF8FD] border-[#5B2C91] font-semibold text-[#111827]'
                               : 'bg-[#F9FAFB] border-[#D1D5DB] font-semibold text-[#374151]'
                             : 'bg-white border-[#E5E7EB] text-[#6B7280]'
@@ -429,7 +529,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                         <span
                           className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
                             selected
-                              ? canEdit
+                              ? effectiveCanEdit
                                 ? 'border-[#5B2C91]'
                                 : 'border-[#6B7280]'
                               : 'border-[#D1D5DB]'
@@ -437,7 +537,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                         >
                           {selected && (
                             <span
-                              className={`w-2 h-2 rounded-full ${canEdit ? 'bg-[#5B2C91]' : 'bg-[#6B7280]'}`}
+                              className={`w-2 h-2 rounded-full ${effectiveCanEdit ? 'bg-[#5B2C91]' : 'bg-[#6B7280]'}`}
                             />
                           )}
                         </span>
@@ -488,6 +588,43 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
           </div>
 
           {/* 2. Latest Follow Up Data */}
+          {isLockedFollowUp ? (
+            <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
+              <div className="px-4 lg:px-5 py-3 border-b border-[#F3F4F6] flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <span className="text-[11px] font-bold tracking-wide text-[#111827]">2. LATEST FOLLOW UP DATA</span>
+                <span className="text-[11px] font-semibold text-[#B91C1C] flex items-center gap-1">
+                  <Lock className="w-3 h-3" /> Follow Up Dikunci
+                </span>
+              </div>
+              <div className="p-4 lg:p-5">
+                <div
+                  className={`p-3.5 rounded-lg border flex items-start gap-2.5 text-[12.5px] leading-relaxed ${
+                    isOverdueOrSystemClosed
+                      ? 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]'
+                      : 'bg-[#F9FAFB] border-[#E5E7EB] text-[#374151]'
+                  }`}
+                >
+                  <AlertCircle
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      isOverdueOrSystemClosed ? 'text-[#DC2626]' : 'text-[#6B7280]'
+                    }`}
+                  />
+                  <div>
+                    <div className="font-bold">
+                      {isOverdueOrSystemClosed
+                        ? 'Lead Sudah Lewat Tenggat (Overdue / Closed By System)'
+                        : 'Lead Sudah Berstatus Closed'}
+                    </div>
+                    <p className="mt-1">
+                      {isOverdueOrSystemClosed
+                        ? 'Lead yang sudah melewati due date (Overdue) atau Closed By System tidak dapat ditindaklanjuti (Follow Up) lagi. Silakan gunakan Pipeline History dan Leads Comment untuk melihat riwayat.'
+                        : 'Lead ini sudah selesai ditutup sehingga tidak dapat ditambahkan aktivitas Follow Up baru. Silakan tinjau Pipeline History dan Leads Comment untuk melihat riwayat.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
           <form onSubmit={handleFollowUp} className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
             <div className="px-4 lg:px-5 py-3 border-b border-[#F3F4F6] flex flex-col sm:flex-row sm:items-center justify-between gap-1">
               <span className="text-[11px] font-bold tracking-wide text-[#111827]">2. LATEST FOLLOW UP DATA</span>
@@ -511,9 +648,21 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                 <div>
                   <label className="block text-[12px] font-medium text-[#374151] mb-1">Activity *</label>
                   <select
-                    disabled={!canEdit}
+                    disabled={!effectiveCanEdit}
                     value={activityType}
-                    onChange={(e) => setActivityType(e.target.value)}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setActivityType(nextId);
+                      const nextAct = master.activities.find((a) => a.activityId === nextId);
+                      if (!nextAct?.requiresGeotag) {
+                        setVisitLocation('');
+                        setVisitLat(null);
+                        setVisitLng(null);
+                        setGpsStatus('idle');
+                        setGpsError('');
+                        handleSelectPhoto(null);
+                      }
+                    }}
                     required
                     className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] disabled:text-[#6B7280] text-[13px] focus:border-[#5B2C91] focus:outline-none"
                   >
@@ -524,12 +673,32 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                       </option>
                     ))}
                   </select>
+                  {selectedActivity && (
+                    <div className="mt-1 text-[11px] font-medium text-[#6B7280]">
+                      Kategori:{' '}
+                      <span
+                        className={
+                          selectedCategory === 'VISIT'
+                            ? 'text-[#9A6B1E] font-semibold'
+                            : selectedCategory === 'CALL'
+                            ? 'text-[#5B2C91] font-semibold'
+                            : 'text-[#4B5563] font-semibold'
+                        }
+                      >
+                        {selectedCategory === 'VISIT'
+                          ? 'Visit / Tatap Muka (dihitung sebagai Visit, wajib Geotag)'
+                          : selectedCategory === 'CALL'
+                          ? 'Call (dihitung sebagai Call)'
+                          : 'Aktivitas Lainnya (tidak dihitung Call/Visit)'}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div>
                   <label className="block text-[12px] font-medium text-[#374151] mb-1">Activity Result *</label>
                   <select
-                    disabled={!canEdit}
+                    disabled={!effectiveCanEdit}
                     value={activityResult}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -550,7 +719,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                 </div>
               </div>
 
-              {canEdit && isFaceToFace && (
+              {effectiveCanEdit && isFaceToFace && (
                 <div className="p-3.5 lg:p-4 rounded-[10px] bg-[#FAFAFC] border border-[#E5E7EB] space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-[12px] font-semibold text-[#111827]">
@@ -670,14 +839,14 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                     className="w-full h-[40px] px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[13px] font-semibold text-[#111827]"
                   />
                 </div>
-                {(statusAfter === 'Pending' || !canEdit) && (
+                {(statusAfter === 'Pending' || !effectiveCanEdit) && (
                   <div>
                     <label className="block text-[12px] font-medium text-[#374151] mb-1">
                       Next Action Date (Opsional)
                     </label>
                     <input
                       type="date"
-                      disabled={!canEdit}
+                      disabled={!effectiveCanEdit}
                       value={nextActionDate}
                       onChange={(e) => setNextActionDate(e.target.value)}
                       className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] disabled:bg-[#F9FAFB] disabled:text-[#6B7280] text-[13px] focus:border-[#5B2C91] focus:outline-none"
@@ -690,7 +859,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
                 <label className="block text-[12px] font-medium text-[#374151] mb-1">Remarks</label>
                 <textarea
                   rows={3}
-                  disabled={!canEdit}
+                  disabled={!effectiveCanEdit}
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
                   placeholder="Tuliskan detail produk, hasil kunjungan/telepon..."
@@ -699,7 +868,7 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
               </div>
             </div>
 
-            {canEdit && (
+            {effectiveCanEdit && (
               <div className="px-4 lg:px-5 py-3.5 bg-[#FAFAFC] border-t border-[#F3F4F6]">
                 <button
                   type="submit"
@@ -712,96 +881,26 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
               </div>
             )}
           </form>
+          )}
         </div>
 
-        {/* Right Column: Reassign Card (Supervisor/BM only) + 3. Pipeline History + 4. Leads Comment */}
+        {/* Right Column: 3. Pipeline History (aligned with 1. Leads Data) + 4. Leads Comment */}
         <div className="space-y-5 min-w-0">
-          {showReassignFeature && (
-            <form onSubmit={handleReassign} className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
-              <div className="h-[48px] px-4 lg:px-5 border-b border-[#F3F4F6] flex items-center gap-2">
-                <ArrowRightLeft className="w-4 h-4 text-[#5B2C91] shrink-0" />
-                <span className="text-[11px] font-bold tracking-wide text-[#111827]">
-                  PINDAHKAN LEAD KE RM LAIN
+          <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden flex flex-col">
+            <div className="h-[48px] px-4 lg:px-5 border-b border-[#F3F4F6] flex items-center justify-between gap-2 shrink-0 bg-white">
+              <span className="flex items-center gap-2 min-w-0">
+                <Activity className="w-4 h-4 text-[#5B2C91] shrink-0" />
+                <span className="text-[11px] font-bold tracking-wide text-[#111827] truncate">
+                  3. PIPELINE HISTORY
                 </span>
-              </div>
-              <div className="p-4 lg:p-5 space-y-3.5">
-                <div className="p-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[12px]">
-                  <div className="text-[11px] text-[#6B7280]">RM Pemilik Saat Ini</div>
-                  <div className="font-semibold text-[#111827] mt-0.5 break-words">
-                    {lead.ownerName ? `${lead.ownerName} (${lead.ownerNik})` : lead.ownerNik}
-                    {lead.unitName ? ` · ${lead.unitName}` : ''}
-                  </div>
-                </div>
-
-                {reassignFeedback && (
-                  <div
-                    className={`p-3 rounded-lg border text-[12px] font-medium ${
-                      reassignFeedback.type === 'success'
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : 'bg-red-50 border-red-200 text-red-700'
-                    }`}
-                  >
-                    {reassignFeedback.text}
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-[12px] font-medium text-[#374151] mb-1">RM Tujuan *</label>
-                  <select
-                    value={targetRmId}
-                    onChange={(e) => setTargetRmId(e.target.value)}
-                    disabled={loadingRms || reassigning || selectableRms.length === 0}
-                    required
-                    className="w-full h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] disabled:text-[#6B7280] text-[13px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
-                  >
-                    <option value="">
-                      {loadingRms
-                        ? 'Memuat daftar RM...'
-                        : selectableRms.length === 0
-                        ? 'Tidak ada akun RM tujuan lainnya'
-                        : '-- Pilih akun RM tujuan --'}
-                    </option>
-                    {selectableRms.map((rm) => (
-                      <option key={rm.userId} value={rm.userId}>
-                        {rm.name} ({rm.salesAccount}){rm.unitName ? ` — ${rm.unitName}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[12px] font-medium text-[#374151] mb-1">
-                    Alasan Pemindahan (Opsional)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={reassignReason}
-                    onChange={(e) => setReassignReason(e.target.value)}
-                    disabled={reassigning}
-                    maxLength={500}
-                    placeholder="Contoh: Penyesuaian beban kerja atau mutasi portofolio RM..."
-                    className="w-full p-2.5 rounded-lg border border-[#D1D5DB] disabled:bg-[#F9FAFB] text-[12px] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#5B2C91] focus:outline-none"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={reassigning || !targetRmId || selectableRms.length === 0}
-                  className="w-full min-h-[44px] lg:min-h-0 lg:h-[40px] px-4 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
-                >
-                  <ArrowRightLeft className="w-4 h-4 shrink-0" />
-                  <span>{reassigning ? 'Memindahkan Lead...' : 'Pindahkan Lead'}</span>
-                </button>
-              </div>
-            </form>
-          )}
-
-          <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
-            <div className="h-[48px] px-4 lg:px-5 border-b border-[#F3F4F6] flex items-center gap-2">
-              <Activity className="w-4 h-4 text-[#5B2C91]" />
-              <span className="text-[11px] font-bold tracking-wide text-[#111827]">3. PIPELINE HISTORY</span>
+              </span>
+              {(pipeline.length > 0 || activities.length > 0) && (
+                <span className="text-[11px] font-medium text-[#6B7280] tabular-nums shrink-0">
+                  {pipeline.length > 0 ? pipeline.length : activities.length} entri
+                </span>
+              )}
             </div>
-            <div className="p-4 lg:p-5 divide-y divide-[#F3F4F6]">
+            <div className="max-h-[520px] lg:max-h-[580px] overflow-y-auto p-4 lg:p-5 pr-3 lg:pr-4 divide-y divide-[#F3F4F6]">
               {pipeline.length === 0 && activities.length === 0 ? (
                 <div className="text-[12px] text-[#6B7280] text-center py-3">Belum ada riwayat pipeline.</div>
               ) : (
@@ -981,6 +1080,124 @@ export function LeadDetailPage({ leadId, user, onBack, onLeadLoaded, onUpdated }
           </div>
         </div>
       </div>
+      {/* Modal Pindahkan Lead ke RM Lain (Supervisor/BM only) */}
+      {showReassignFeature && reassignModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reassign-lead-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={closeReassignModal}
+        >
+          <form
+            onSubmit={handleReassign}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[460px] max-h-[90dvh] overflow-y-auto bg-white border border-[#E5E7EB] rounded-xl shadow-xl"
+          >
+            <div className="h-[52px] px-5 border-b border-[#F3F4F6] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ArrowRightLeft className="w-4 h-4 text-[#5B2C91] shrink-0" />
+                <span
+                  id="reassign-lead-modal-title"
+                  className="text-[13px] font-bold text-[#111827] truncate"
+                >
+                  Pindahkan Lead ke RM Lain
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={closeReassignModal}
+                disabled={reassigning}
+                aria-label="Tutup modal"
+                className="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="p-3.5 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[12px] space-y-1">
+                <div className="text-[11px] text-[#6B7280]">RM Pemilik Saat Ini</div>
+                <div className="font-semibold text-[#111827] text-[13px] break-words">
+                  {lead.ownerName ? `${lead.ownerName} (${lead.ownerNik})` : lead.ownerNik}
+                  {lead.unitName ? ` · ${lead.unitName}` : ''}
+                </div>
+                <div className="text-[11.5px] text-[#6B7280] pt-0.5 truncate">
+                  {lead.clientName} · {lead.product} · {formatIDR(lead.amount, lead.currencyCode)}
+                </div>
+              </div>
+
+              {reassignModalError && (
+                <div className="p-3 rounded-lg border bg-red-50 border-red-200 text-red-700 text-[12px] font-medium">
+                  {reassignModalError}
+                </div>
+              )}
+
+              <div>
+                <label htmlFor="lead-detail-target-rm" className="block text-[12px] font-medium text-[#374151] mb-1">
+                  RM Tujuan *
+                </label>
+                <select
+                  id="lead-detail-target-rm"
+                  value={targetRmId}
+                  onChange={(e) => setTargetRmId(e.target.value)}
+                  disabled={loadingRms || reassigning || selectableRms.length === 0}
+                  required
+                  className="w-full min-h-[42px] sm:min-h-0 sm:h-[40px] px-3 rounded-lg border border-[#D1D5DB] bg-white disabled:bg-[#F9FAFB] disabled:text-[#6B7280] text-[13px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                >
+                  <option value="">
+                    {loadingRms
+                      ? 'Memuat daftar RM...'
+                      : selectableRms.length === 0
+                      ? 'Tidak ada akun RM tujuan lainnya'
+                      : '-- Pilih akun RM tujuan --'}
+                  </option>
+                  {selectableRms.map((rm) => (
+                    <option key={rm.userId} value={rm.userId}>
+                      {rm.name} ({rm.salesAccount}){rm.unitName ? ` — ${rm.unitName}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="lead-detail-reassign-reason" className="block text-[12px] font-medium text-[#374151] mb-1">
+                  Alasan Pemindahan (Opsional)
+                </label>
+                <textarea
+                  id="lead-detail-reassign-reason"
+                  rows={3}
+                  value={reassignReason}
+                  onChange={(e) => setReassignReason(e.target.value)}
+                  disabled={reassigning}
+                  maxLength={500}
+                  placeholder="Contoh: Penyesuaian beban kerja atau mutasi portofolio RM..."
+                  className="w-full p-2.5 rounded-lg border border-[#D1D5DB] disabled:bg-[#F9FAFB] text-[12.5px] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#5B2C91] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-[#FAFAFC] border-t border-[#F3F4F6] flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeReassignModal}
+                disabled={reassigning}
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 sm:h-[38px] px-4 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-[13px] font-semibold text-white disabled:opacity-60 transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={reassigning || !targetRmId || selectableRms.length === 0}
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 sm:h-[38px] px-4 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+              >
+                <ArrowRightLeft className="w-4 h-4 shrink-0" />
+                <span>{reassigning ? 'Memindahkan Lead...' : 'Pindahkan Lead'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

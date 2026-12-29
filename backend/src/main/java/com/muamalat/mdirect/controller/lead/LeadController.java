@@ -68,6 +68,13 @@ public class LeadController {
     return service.reassign(UUID.fromString(actor.getName()), leadId, request);
   }
 
+  @PostMapping("/reassign-bulk")
+  @Operation(summary = "Pindahkan seluruh lead aktif (Open & Pending) dari RM yang sedang cuti")
+  public BulkReassignResponse reassignBulk(
+      Authentication actor, @Valid @RequestBody BulkReassignRequest request) {
+    return service.reassignBulk(UUID.fromString(actor.getName()), request);
+  }
+
   @PostMapping("/{leadId}/comments")
   @Operation(summary = "Tambahkan komentar lead")
   public CommentCreatedResponse comment(

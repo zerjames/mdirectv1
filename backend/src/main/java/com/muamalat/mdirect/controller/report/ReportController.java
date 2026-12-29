@@ -1,7 +1,9 @@
 package com.muamalat.mdirect.controller.report;
 
+import com.muamalat.mdirect.dto.response.report.ReportPreviewResponse;
 import com.muamalat.mdirect.service.report.ReportService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -21,6 +23,34 @@ public class ReportController {
     this.service = service;
   }
 
+  @GetMapping("/preview")
+  @Operation(summary = "Pratinjau tabel laporan 17 kolom terpaginasi sesuai cakupan")
+  public ReportPreviewResponse preview(
+      Authentication actor,
+      @Parameter(
+              description = "my: laporan milik sendiri; team: laporan seluruh tim dalam cakupan",
+              schema = @Schema(allowableValues = {"my", "team"}))
+          @RequestParam(defaultValue = "my")
+          String scope,
+      @RequestParam(required = false) String startDate,
+      @RequestParam(required = false) String endDate,
+      @RequestParam(required = false) UUID leadTypeId,
+      @RequestParam(required = false) String leadsType,
+      @RequestParam(required = false) UUID rmUserId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "25") int size) {
+    return service.preview(
+        UUID.fromString(actor.getName()),
+        scope,
+        startDate,
+        endDate,
+        leadTypeId,
+        leadsType,
+        rmUserId,
+        page,
+        size);
+  }
+
   @GetMapping(
       value = "/export",
       produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -33,10 +63,29 @@ public class ReportController {
               mediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
               schema = @Schema(type = "string", format = "binary")))
   public ResponseEntity<byte[]> export(
-      Authentication actor, @RequestParam(defaultValue = "my") String scope) {
-    var file = service.export(UUID.fromString(actor.getName()), scope);
+      Authentication actor,
+      @Parameter(
+              description = "my: laporan milik sendiri; team: laporan seluruh tim dalam cakupan",
+              schema = @Schema(allowableValues = {"my", "team"}))
+          @RequestParam(defaultValue = "my")
+          String scope,
+      @RequestParam(required = false) String startDate,
+      @RequestParam(required = false) String endDate,
+      @RequestParam(required = false) UUID leadTypeId,
+      @RequestParam(required = false) String leadsType,
+      @RequestParam(required = false) UUID rmUserId) {
+    var file =
+        service.export(
+            UUID.fromString(actor.getName()),
+            scope,
+            startDate,
+            endDate,
+            leadTypeId,
+            leadsType,
+            rmUserId);
     return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + file.fileName())
+        .header("X-Report-Row-Count", String.valueOf(file.rowCount()))
         .contentType(MediaType.parseMediaType(file.contentType()))
         .body(file.bytes());
   }

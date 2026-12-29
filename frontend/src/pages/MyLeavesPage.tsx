@@ -1,7 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Calendar, CheckCircle2, Clock, Info, XCircle, CalendarCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Calendar, CheckCircle2, Clock, Info, XCircle, CalendarCheck } from 'lucide-react';
 import { api, formatDateID, formatDateTimeID, LeaveRequest, MasterItem, User } from '../api';
 import { getWibDateKey } from '../utils/checkInStorage';
+
+function calcLeaveDaysInclusive(startKey: string, endKey: string): number {
+  if (!startKey || !endKey) return 1;
+  const [sy, sm, sd] = startKey.split('-').map(Number);
+  const [ey, em, ed] = endKey.split('-').map(Number);
+  if (!sy || !sm || !sd || !ey || !em || !ed) return 1;
+  const s = new Date(sy, sm - 1, sd);
+  const e = new Date(ey, em - 1, ed);
+  const diff = Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24));
+  return Math.max(1, diff + 1);
+}
 
 interface MyLeavesPageProps {
   user: User;
@@ -20,6 +31,7 @@ export function MyLeavesPage({
   const todayWib = getWibDateKey();
 
   const [tab, setTab] = useState<'my' | 'approvals'>(isSpv && initialTab === 'approvals' ? 'approvals' : 'my');
+  const [approvalFilter, setApprovalFilter] = useState<'pending' | 'processed'>('pending');
   const [leaveTypes, setLeaveTypes] = useState<MasterItem[]>([]);
   const [leaveTypeId, setLeaveTypeId] = useState('');
   const [startDate, setStartDate] = useState(todayWib);
@@ -62,11 +74,32 @@ export function MyLeavesPage({
     loadData();
   }, [loadData]);
 
+  const leaveDays = useMemo(() => calcLeaveDaysInclusive(startDate, endDate), [startDate, endDate]);
+
+  function handleStartDateChange(nextStart: string) {
+    setStartDate(nextStart);
+    if (nextStart && endDate && endDate < nextStart) {
+      setEndDate(nextStart);
+    }
+  }
+
+  function handleEndDateChange(nextEnd: string) {
+    if (nextEnd && startDate && nextEnd < startDate) {
+      setEndDate(startDate);
+      return;
+    }
+    setEndDate(nextEnd);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFeedback(null);
     if (!leaveTypeId || !reason.trim()) {
       setFeedback({ type: 'error', text: 'Jenis cuti dan keterangan wajib diisi.' });
+      return;
+    }
+    if (!startDate || !endDate || endDate < startDate) {
+      setFeedback({ type: 'error', text: 'Tanggal selesai tidak boleh sebelum tanggal mulai.' });
       return;
     }
     setSubmitting(true);
@@ -131,49 +164,47 @@ export function MyLeavesPage({
     );
   }
 
-  const pendingApprovalsCount = teamApprovals.filter((a) => a.statusCode === 'PENDING').length;
+  const pendingApprovals = useMemo(
+    () => teamApprovals.filter((a) => a.statusCode === 'PENDING'),
+    [teamApprovals]
+  );
+  const processedApprovals = useMemo(
+    () => teamApprovals.filter((a) => a.statusCode !== 'PENDING'),
+    [teamApprovals]
+  );
+  const visibleApprovals = approvalFilter === 'pending' ? pendingApprovals : processedApprovals;
+  const pendingApprovalsCount = pendingApprovals.length;
 
   return (
-    <div className="max-w-[920px] space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <button
-          type="button"
-          onClick={onBack}
-          className="min-h-[44px] lg:min-h-0 lg:h-[34px] px-4 lg:px-3.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] inline-flex items-center gap-1.5 text-[13.5px] lg:text-[12px] font-semibold text-white transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
-          <span>Kembali ke Dashboard</span>
-        </button>
-
-        {isSpv && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setTab('my')}
-              className={`min-h-[44px] lg:min-h-0 lg:h-[34px] px-3.5 rounded-lg text-[13px] lg:text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                tab === 'my'
-                  ? 'bg-[#5B2C91] text-white'
-                  : 'bg-[#FAF8FD] border border-[#DDD6FE] text-[#5B2C91] hover:bg-[#EDE9FE]'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Pengajuan Saya ({myLeaves.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('approvals')}
-              className={`min-h-[44px] lg:min-h-0 lg:h-[34px] px-3.5 rounded-lg text-[13px] lg:text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                tab === 'approvals'
-                  ? 'bg-[#5B2C91] text-white'
-                  : 'bg-[#FAF8FD] border border-[#DDD6FE] text-[#5B2C91] hover:bg-[#EDE9FE]'
-              }`}
-            >
-              <CalendarCheck className="w-3.5 h-3.5" />
-              <span>Persetujuan Tim ({pendingApprovalsCount})</span>
-            </button>
-          </div>
-        )}
-      </div>
+    <div className="w-full space-y-4 lg:space-y-5 min-w-0">
+      {isSpv && (
+        <div className="lg:hidden grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('my')}
+            className={`min-h-[44px] px-2 rounded-lg text-[12px] font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
+              tab === 'my'
+                ? 'bg-[#5B2C91] text-white'
+                : 'bg-white border border-[#D1D5DB] text-[#374151] hover:bg-[#F9FAFB]'
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5 shrink-0" />
+            <span>Pengajuan Saya ({myLeaves.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('approvals')}
+            className={`min-h-[44px] px-2 rounded-lg text-[12px] font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
+              tab === 'approvals'
+                ? 'bg-[#5B2C91] text-white'
+                : 'bg-white border border-[#D1D5DB] text-[#374151] hover:bg-[#F9FAFB]'
+            }`}
+          >
+            <CalendarCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>Persetujuan Tim ({pendingApprovalsCount})</span>
+          </button>
+        </div>
+      )}
 
       {feedback && (
         <div
@@ -188,25 +219,21 @@ export function MyLeavesPage({
       )}
 
       {tab === 'my' && (
-        <>
-          <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+          <div className="lg:col-span-7 bg-white border border-[#E5E7EB] rounded-xl overflow-hidden min-w-0">
             <div className="px-5 py-3.5 border-b border-[#F3F4F6] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[14px] font-bold text-[#111827]">
                 <Calendar className="w-4 h-4 text-[#5B2C91]" />
                 <span>Formulir Pengajuan Cuti / Izin</span>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#FAF8FD] border border-[#DDD6FE] text-[11px] font-semibold text-[#5B2C91]">
-                {user.salesAccount}
-              </span>
             </div>
 
             <form onSubmit={handleSubmit} className="p-5 space-y-4">
               <div className="p-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] flex items-start gap-2.5 text-[12.5px] text-[#4B5563]">
                 <Info className="w-4 h-4 text-[#5B2C91] shrink-0 mt-0.5" />
                 <span>
-                  Pengajuan cuti tersimpan langsung ke database dan diteruskan ke kursi atasan langsung Anda (
-                  <strong>{user.uplinePositionName || user.uplineName || 'Supervisor Cabang'}</strong>). Status
-                  kehadiran <strong>CUTI</strong> aktif otomatis pada tanggal cuti setelah disetujui.
+                  Dikirim ke <strong>{user.uplineName || user.uplinePositionName || 'Supervisor Cabang'}</strong>.
+                  Status <strong>CUTI</strong> aktif setelah disetujui.
                 </span>
               </div>
 
@@ -226,27 +253,32 @@ export function MyLeavesPage({
                 </select>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[12.5px] font-medium text-[#374151] mb-1">Tanggal Mulai *</label>
-                  <input
-                    type="date"
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    required
-                    className="w-full min-h-[44px] lg:min-h-0 lg:h-[40px] px-3 rounded-lg border border-[#D1D5DB] text-[13.5px] lg:text-[13px] focus:border-[#5B2C91] focus:outline-none"
-                  />
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[12.5px] font-medium text-[#374151] mb-1">Tanggal Mulai *</label>
+                    <input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => handleStartDateChange(e.target.value)}
+                      required
+                      className="w-full min-h-[44px] lg:min-h-0 lg:h-[40px] px-3 rounded-lg border border-[#D1D5DB] text-[13.5px] lg:text-[13px] focus:border-[#5B2C91] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12.5px] font-medium text-[#374151] mb-1">Tanggal Selesai *</label>
+                    <input
+                      type="date"
+                      value={endDate}
+                      min={startDate}
+                      onChange={(e) => handleEndDateChange(e.target.value)}
+                      required
+                      className="w-full min-h-[44px] lg:min-h-0 lg:h-[40px] px-3 rounded-lg border border-[#D1D5DB] text-[13.5px] lg:text-[13px] focus:border-[#5B2C91] focus:outline-none"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-[12.5px] font-medium text-[#374151] mb-1">Tanggal Selesai *</label>
-                  <input
-                    type="date"
-                    value={endDate}
-                    min={startDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    required
-                    className="w-full min-h-[44px] lg:min-h-0 lg:h-[40px] px-3 rounded-lg border border-[#D1D5DB] text-[13.5px] lg:text-[13px] focus:border-[#5B2C91] focus:outline-none"
-                  />
+                <div className="text-[12.5px] text-[#4B5563] tabular-nums">
+                  Lama cuti: <strong className="text-[#111827]">{leaveDays} hari</strong>
                 </div>
               </div>
 
@@ -283,7 +315,7 @@ export function MyLeavesPage({
           </div>
 
           {/* Riwayat Pengajuan Cuti Saya */}
-          <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
+          <div className="lg:col-span-5 bg-white border border-[#E5E7EB] rounded-xl overflow-hidden min-w-0">
             <div className="px-5 py-3.5 border-b border-[#F3F4F6] flex items-center justify-between">
               <span className="text-[13.5px] font-bold text-[#111827]">Riwayat Pengajuan Cuti Saya</span>
               <span className="text-[11.5px] text-[#6B7280]">{myLeaves.length} pengajuan</span>
@@ -295,23 +327,21 @@ export function MyLeavesPage({
             ) : (
               <div className="divide-y divide-[#F3F4F6]">
                 {myLeaves.map((lr) => (
-                  <div key={lr.leaveRequestId} className="p-4 lg:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[13.5px] font-bold text-[#111827]">{lr.leaveTypeName}</span>
-                        {statusBadge(lr.statusCode)}
-                      </div>
-                      <div className="text-[12.5px] text-[#374151]">
-                        {formatDateID(lr.startDate)} — {formatDateID(lr.endDate)} · Approver: {lr.approverPositionName}
-                      </div>
-                      <div className="text-[12px] text-[#6B7280]">{lr.reason}</div>
-                      {lr.decidedByName && (
-                        <div className="text-[11px] text-[#6B7280]">
-                          Diputuskan oleh {lr.decidedByName} pada {formatDateTimeID(lr.decidedAt)}
-                        </div>
-                      )}
+                  <div key={lr.leaveRequestId} className="p-4 lg:px-5 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[13.5px] font-bold text-[#111827]">{lr.leaveTypeName}</span>
+                      {statusBadge(lr.statusCode)}
                     </div>
-                    <div className="text-[11px] text-[#9CA3AF] shrink-0">
+                    <div className="text-[12.5px] text-[#374151]">
+                      {formatDateID(lr.startDate)} — {formatDateID(lr.endDate)} · Approver: {lr.approverPositionName}
+                    </div>
+                    <div className="text-[12px] text-[#6B7280]">{lr.reason}</div>
+                    {lr.decidedByName && (
+                      <div className="text-[11px] text-[#6B7280]">
+                        Diputuskan oleh {lr.decidedByName} pada {formatDateTimeID(lr.decidedAt)}
+                      </div>
+                    )}
+                    <div className="text-[11px] text-[#9CA3AF]">
                       Diajukan {formatDateTimeID(lr.submittedAt)}
                     </div>
                   </div>
@@ -319,32 +349,84 @@ export function MyLeavesPage({
               </div>
             )}
           </div>
-        </>
+        </div>
       )}
 
       {tab === 'approvals' && isSpv && (
         <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#F3F4F6] flex items-center justify-between gap-2">
-            <div>
-              <div className="text-[14px] font-bold text-[#111827]">Daftar Permohonan Cuti / Izin Tim</div>
-              <div className="text-[12px] text-[#6B7280]">
-                Hanya pengisi aktif kursi atasan langsung (approver position) yang dapat menyetujui atau menolak
+          <div className="px-4 lg:px-5 pt-3.5 pb-0 border-b border-[#E5E7EB] space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[14px] font-bold text-[#111827]">Daftar Permohonan Cuti / Izin Tim</div>
+                <div className="text-[12px] text-[#6B7280] leading-snug mt-0.5">
+                  Hanya pengisi aktif kursi atasan langsung (approver position) yang dapat menyetujui atau menolak
+                </div>
               </div>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#FAF8FD] border border-[#DDD6FE] text-[11px] font-semibold text-[#5B2C91] shrink-0 tabular-nums">
+                {teamApprovals.length} data
+              </span>
             </div>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#FAF8FD] border border-[#DDD6FE] text-[11px] font-semibold text-[#5B2C91]">
-              {teamApprovals.length} data
-            </span>
+
+            {/* Filter Tabs: Menunggu (default) & Sudah diproses */}
+            <div role="tablist" aria-label="Status permohonan cuti" className="flex items-center gap-5 -mb-px overflow-x-auto whitespace-nowrap">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={approvalFilter === 'pending'}
+                onClick={() => setApprovalFilter('pending')}
+                className={`pb-2.5 text-[13px] font-semibold border-b-2 inline-flex items-center gap-1.5 transition-colors tabular-nums shrink-0 ${
+                  approvalFilter === 'pending'
+                    ? 'border-[#5B2C91] text-[#5B2C91]'
+                    : 'border-transparent text-[#6B7280] hover:text-[#111827]'
+                }`}
+              >
+                <span>Menunggu</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold ${
+                    approvalFilter === 'pending'
+                      ? 'bg-[#FAF8FD] text-[#5B2C91]'
+                      : 'bg-[#F3F4F6] text-[#4B5563]'
+                  }`}
+                >
+                  {pendingApprovals.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={approvalFilter === 'processed'}
+                onClick={() => setApprovalFilter('processed')}
+                className={`pb-2.5 text-[13px] font-semibold border-b-2 inline-flex items-center gap-1.5 transition-colors tabular-nums shrink-0 ${
+                  approvalFilter === 'processed'
+                    ? 'border-[#5B2C91] text-[#5B2C91]'
+                    : 'border-transparent text-[#6B7280] hover:text-[#111827]'
+                }`}
+              >
+                <span>Sudah diproses</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold ${
+                    approvalFilter === 'processed'
+                      ? 'bg-[#FAF8FD] text-[#5B2C91]'
+                      : 'bg-[#F3F4F6] text-[#4B5563]'
+                  }`}
+                >
+                  {processedApprovals.length}
+                </span>
+              </button>
+            </div>
           </div>
 
           {loading ? (
             <div className="p-8 text-center text-[13px] text-[#6B7280]">Memuat permohonan cuti tim...</div>
-          ) : teamApprovals.length === 0 ? (
+          ) : visibleApprovals.length === 0 ? (
             <div className="p-8 text-center text-[13px] text-[#6B7280]">
-              Tidak ada permohonan cuti dari tim yang perlu ditinjau.
+              {approvalFilter === 'pending'
+                ? 'Tidak ada permohonan cuti yang menunggu persetujuan.'
+                : 'Belum ada permohonan cuti yang sudah diproses.'}
             </div>
           ) : (
             <div className="divide-y divide-[#F3F4F6]">
-              {teamApprovals.map((lr) => (
+              {visibleApprovals.map((lr) => (
                 <div key={lr.leaveRequestId} className="p-4 lg:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -389,11 +471,11 @@ export function MyLeavesPage({
                         <span>Tolak</span>
                       </button>
                     </div>
-                  ) : (
+                  ) : lr.statusCode === 'PENDING' ? (
                     <span className="text-[11.5px] text-[#6B7280] shrink-0">
-                      {lr.statusCode === 'PENDING' ? 'Mode Monitoring (Bukan Approver Langsung)' : 'Sudah Diproses'}
+                      Mode Monitoring (Bukan Approver Langsung)
                     </span>
-                  )}
+                  ) : null}
                 </div>
               ))}
             </div>

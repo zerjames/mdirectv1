@@ -529,7 +529,21 @@ class BackendIT {
     String auth = bearer("sales1");
     mvc.perform(get("/api/v1/leads/" + overdue).header("Authorization", auth))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.canEdit").value(true));
+        .andExpect(jsonPath("$.canEdit").value(false));
+    mvc.perform(
+            multipart("/api/v1/leads/" + overdue + "/follow-up")
+                .param("activityType", "CALL")
+                .param("activityResult", "HUBUNGI_LAGI_NANTI")
+                .header("Authorization", auth))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("melewati tenggat")));
+    mvc.perform(
+            multipart("/api/v1/leads/" + overdue + "/activities")
+                .param("activityType", "CALL")
+                .param("activityResult", "HUBUNGI_LAGI_NANTI")
+                .header("Authorization", auth))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("melewati tenggat")));
     mvc.perform(get("/api/v1/leads/" + expired).header("Authorization", auth))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.canEdit").value(false));
@@ -542,10 +556,10 @@ class BackendIT {
             .from(LEADS)
             .where(LEADS.ID.eq(expired))
             .fetchOne(LEADS.CURRENT_STATUS_ID));
-    assertEquals(1, leads.closeExpired());
+    assertEquals(2, leads.closeExpired());
     assertEquals(0, leads.closeExpired());
     assertEquals(
-        lookup("statuses", "OPEN"),
+        lookup("statuses", "CLOSED_BY_SYSTEM"),
         dsl.select(LEADS.CURRENT_STATUS_ID)
             .from(LEADS)
             .where(LEADS.ID.eq(overdue))
@@ -557,11 +571,12 @@ class BackendIT {
             .where(LEADS.ID.eq(inclusive))
             .fetchOne(LEADS.CURRENT_STATUS_ID));
     assertEquals(1, dsl.fetchCount(LEAD_EVENTS, LEAD_EVENTS.LEAD_ID.eq(expired)));
+    assertEquals(1, dsl.fetchCount(LEAD_EVENTS, LEAD_EVENTS.LEAD_ID.eq(overdue)));
   }
 
   @Test
   void uploadIsPrivateAndReturnedUrlsWorkWithoutFrontendChanges() throws Exception {
-    UUID id = lead(rm1, branchA, today().minusDays(1), today().plusDays(5));
+    UUID id = lead(rm1, branchA, today().plusDays(1), today().plusDays(5));
     String auth = bearer("sales1");
     mvc.perform(
             multipart("/api/v1/leads/" + id + "/follow-up")
@@ -856,6 +871,67 @@ class BackendIT {
                 .content("{\"workMode\":\"WFH\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.workModeCode").value("WFH"));
+    mvc.perform(
+            post("/api/v1/attendance/check-in")
+                .header("Authorization", sales)
+                .contentType("application/json")
+                .content("{\"workMode\":\"WFO\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(
+            jsonPath("$.message")
+                .value("Status kehadiran hari ini sudah terkunci dan tidak dapat diubah lagi."));
+    mvc.perform(
+            post("/api/v1/attendance/check-in")
+                .header("Authorization", sales)
+                .contentType("application/json")
+                .content("{\"workMode\":\"CUTI\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(
+            jsonPath("$.message")
+                .value("Status kehadiran hari ini sudah terkunci dan tidak dapat diubah lagi."));
+    mvc.perform(get("/api/v1/attendance/today").header("Authorization", sales))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.workModeCode").value("WFH"));
+    var preview =
+        mvc.perform(
+                get("/api/v1/reports/preview")
+                    .param("scope", "team")
+                    .param("page", "0")
+                    .param("size", "25")
+                    .header("Authorization", auth))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalRows").value(1))
+            .andExpect(jsonPath("$.totalAmount").value(100.25))
+            .andExpect(jsonPath("$.page").value(0))
+            .andExpect(jsonPath("$.size").value(25))
+            .andExpect(jsonPath("$.totalPages").value(1))
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].salesAccount").value("SALES1"))
+            .andExpect(jsonPath("$.items[0].upline").value("HEAD"))
+            .andExpect(jsonPath("$.items[0].clientName").value("Synthetic Customer"))
+            .andExpect(jsonPath("$.items[0].leadsType").value("Own Lead"))
+            .andExpect(jsonPath("$.items[0].status").value("Pending"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    var previewRow = json.readTree(preview).path("items").get(0);
+    mvc.perform(
+            get("/api/v1/reports/preview")
+                .param("scope", "team")
+                .param("leadsType", "OWN_LEAD")
+                .header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalRows").value(1));
+    mvc.perform(
+            get("/api/v1/reports/preview")
+                .param("scope", "team")
+                .header("Authorization", sales))
+        .andExpect(status().isForbidden());
+    mvc.perform(
+            get("/api/v1/reports/export")
+                .param("scope", "team")
+                .header("Authorization", sales))
+        .andExpect(status().isForbidden());
     var export =
         mvc.perform(
                 get("/api/v1/reports/export").param("scope", "team").header("Authorization", auth))
@@ -864,8 +940,20 @@ class BackendIT {
             .getResponse()
             .getContentAsByteArray();
     try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(export))) {
-      assertEquals(17, workbook.getSheetAt(0).getRow(0).getLastCellNum());
-      assertEquals(1, workbook.getSheetAt(0).getLastRowNum());
+      var sheet = workbook.getSheetAt(0);
+      assertEquals("MyReport", sheet.getSheetName());
+      assertEquals(17, sheet.getRow(0).getLastCellNum());
+      assertEquals(1, sheet.getLastRowNum());
+      assertEquals(
+          previewRow.path("referenceNo").asText(),
+          sheet.getRow(1).getCell(3).getStringCellValue());
+      assertEquals(
+          previewRow.path("clientName").asText(),
+          sheet.getRow(1).getCell(4).getStringCellValue());
+      assertEquals(
+          previewRow.path("amount").asDouble(),
+          sheet.getRow(1).getCell(13).getNumericCellValue(),
+          0.001);
     }
   }
 }

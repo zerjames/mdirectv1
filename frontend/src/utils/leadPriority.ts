@@ -40,8 +40,8 @@ export function isPriorityCustomer(lead: Lead, masterTokens?: string[]): boolean
 }
 
 export function isLeadOverdue(lead: Lead, todayKey: string): boolean {
-  if (isClosedBySystemLead(lead)) return true;
   if ((lead.status || '').trim().toLowerCase() === 'closed') return false;
+  if (isClosedBySystemLead(lead)) return false;
   return lead.isOverdue ?? (!!lead.dueDate && lead.dueDate.slice(0, 10) < todayKey);
 }
 

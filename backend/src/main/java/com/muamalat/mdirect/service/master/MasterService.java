@@ -3,6 +3,7 @@ package com.muamalat.mdirect.service.master;
 import com.muamalat.mdirect.dto.response.master.*;
 import com.muamalat.mdirect.model.master.Lookup;
 import com.muamalat.mdirect.repository.master.*;
+import com.muamalat.mdirect.repository.organization.OrganizationRepository;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,9 +11,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MasterService {
   private final MasterRepository masters;
+  private final OrganizationRepository organizations;
 
-  public MasterService(MasterRepository masters) {
+  public MasterService(MasterRepository masters, OrganizationRepository organizations) {
     this.masters = masters;
+    this.organizations = organizations;
   }
 
   private LookupResponse item(Lookup l) {
@@ -24,17 +27,21 @@ public class MasterService {
   }
 
   @Transactional(readOnly = true)
-  public MasterResponse all() {
+  public MasterResponse all(UUID actorId) {
+    var schedule = organizations.userWorkSchedule(actorId);
     var activities =
         masters.all(MasterTable.ACTIVITY_TYPE).stream()
             .map(
-                a ->
-                    new ActivityTypeResponse(
-                        a.id(),
-                        a.id(),
-                        a.code(),
-                        a.name(),
-                        ActivityPolicy.requiresGeotag(a.code(), a.name())))
+                a -> {
+                  var category = ActivityPolicy.classify(a.code(), a.name());
+                  return new ActivityTypeResponse(
+                      a.id(),
+                      a.id(),
+                      a.code(),
+                      a.name(),
+                      category == ActivityPolicy.ActivityCategory.VISIT,
+                      category.name());
+                })
             .toList();
     var results =
         masters.statuses().stream()
@@ -74,6 +81,12 @@ public class MasterService {
         items(MasterTable.WORK_MODE),
         items(MasterTable.LEAVE_TYPE),
         items(MasterTable.LEAVE_STATUS),
-        Map.of("cutoff_time", "17:00", "default_own_lead_due_days", "7"));
+        schedule,
+        Map.of(
+            "work_start_time", schedule.startTime(),
+            "cutoff_time", schedule.cutoffTime(),
+            "timezone", schedule.timezone(),
+            "timezone_label", schedule.timezoneLabel(),
+            "default_own_lead_due_days", "7"));
   }
 }

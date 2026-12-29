@@ -51,8 +51,14 @@ public class ActivityService {
             .state(id, lock)
             .orElseThrow(() -> BusinessException.notFound("Lead tidak ditemukan."));
     access.requireOwner(actor, lead);
-    if (!lead.canFollowUp(LocalDate.now(clock)))
-      throw BusinessException.conflict("Lead sudah selesai atau melewati batas aktif.");
+    var today = LocalDate.now(clock);
+    if (!lead.canFollowUp(today)) {
+      if (lead.isOverdue(today) || lead.isExpired(today))
+        throw BusinessException.conflict(
+            "Lead sudah melewati tenggat (Overdue) dan tidak dapat di-follow up lagi.");
+      throw BusinessException.conflict(
+          "Lead sudah berstatus Closed / Closed By System dan tidak dapat di-follow up lagi.");
+    }
     return lead;
   }
 
@@ -61,6 +67,7 @@ public class ActivityService {
     writable(actor, id, false);
     var type = masters.require(MasterTable.ACTIVITY_TYPE, request.activityType());
     var status = masters.status(request.activityResult());
+    boolean isVisitActivity = ActivityPolicy.requiresGeotag(type.code(), type.name());
     Double lat = request.visitLat(), lng = request.visitLng();
     if ((lat == null) != (lng == null)
         || (lat != null
@@ -70,8 +77,11 @@ public class ActivityService {
                 || lat > 90
                 || lng < -180
                 || lng > 180))) throw BusinessException.badRequest("Koordinat lokasi tidak valid.");
-    if (ActivityPolicy.requiresGeotag(type.code(), type.name()) && lat == null)
+    if (isVisitActivity && lat == null)
       throw BusinessException.badRequest("Aktivitas kunjungan memerlukan geotag lokasi.");
+    Double persistedLat = isVisitActivity ? lat : null;
+    Double persistedLng = isVisitActivity ? lng : null;
+    String persistedLocation = isVisitActivity ? LeadService.clean(request.visitLocation()) : null;
     var keys = storage.upload(files, "activities", true);
     try {
       return transaction.execute(
@@ -84,9 +94,9 @@ public class ActivityService {
                     clock.instant(),
                     LeadService.clean(request.remarks()),
                     keys,
-                    lat,
-                    lng,
-                    LeadService.clean(request.visitLocation()));
+                    persistedLat,
+                    persistedLng,
+                    persistedLocation);
             activities.result(
                 id,
                 activity,

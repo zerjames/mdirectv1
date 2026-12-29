@@ -20,8 +20,11 @@ public class TeamController {
 
   @GetMapping("/team")
   @Operation(summary = "Anggota tim dalam hierarchy dan cakupan unit")
-  public TeamResponse monitoring(Authentication actor) {
-    return service.monitoring(UUID.fromString(actor.getName()));
+  public TeamResponse monitoring(
+      Authentication actor,
+      @RequestParam(required = false) String startDate,
+      @RequestParam(required = false) String endDate) {
+    return service.monitoring(UUID.fromString(actor.getName()), startDate, endDate);
   }
 
   @GetMapping("/team/rms")

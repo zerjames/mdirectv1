@@ -5,4 +5,9 @@ import java.util.*;
 
 public record TeamResponse(
     com.muamalat.mdirect.dto.response.user.UserResponse supervisor,
-    List<TeamMemberResponse> members) {}
+    List<TeamMemberResponse> members,
+    LocalDate startDate,
+    LocalDate endDate,
+    int rangeDays,
+    int callTargetPerDay,
+    int visitTargetPerDay) {}

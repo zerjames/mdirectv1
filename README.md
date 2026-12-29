@@ -14,6 +14,7 @@ Integrasi frontend mempertahankan desain existing. Payload memakai ID master; la
 - Master seed: `backend/src/main/resources/db/seed/init_seed.sql`.
 - Metadata jOOQ: `backend/src/generated/java`, ikut Git agar build biasa tidak membutuhkan database.
 - Flyway berjalan sebagai container terpisah, bukan saat startup backend. Tabel versinya bernama `flyway_schema_history`.
+- Dokumentasi teknis frontend & aturan bisnis UI: [docs/FRONTEND-DOCUMENTATION.md](docs/FRONTEND-DOCUMENTATION.md).
 
 `source`/`sourceCode`/`leadSources` sementara menjadi alias lead type; database tidak memiliki `lead_sources`. `due_date` hanya menentukan overdue; job menutup lead setelah `expired_date` terlewati. Monitoring memakai hierarchy penempatan dan cakupan unit; approval cuti mengikuti pengisi aktif kursi approver yang tersimpan.
 
