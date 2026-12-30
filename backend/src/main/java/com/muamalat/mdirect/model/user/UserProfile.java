@@ -7,6 +7,7 @@ public record UserProfile(
     UserAccount account,
     com.muamalat.mdirect.model.organization.Assignment primary,
     List<com.muamalat.mdirect.model.organization.Assignment> assignments,
+    List<com.muamalat.mdirect.model.organization.UplineNode> uplineChain,
     List<String> roles,
     String uiRole,
     boolean canMonitorTeam,

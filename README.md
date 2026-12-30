@@ -14,6 +14,7 @@ Integrasi frontend mempertahankan desain existing. Payload memakai ID master; la
 - Master seed: `backend/src/main/resources/db/seed/init_seed.sql`.
 - Metadata jOOQ: `backend/src/generated/java`, ikut Git agar build biasa tidak membutuhkan database.
 - Flyway berjalan sebagai container terpisah, bukan saat startup backend. Tabel versinya bernama `flyway_schema_history`.
+- Dokumentasi teknis frontend & aturan bisnis UI: [docs/FRONTEND-DOCUMENTATION.md](docs/FRONTEND-DOCUMENTATION.md).
 
 `source`/`sourceCode`/`leadSources` sementara menjadi alias lead type; database tidak memiliki `lead_sources`. `due_date` hanya menentukan overdue; job menutup lead setelah `expired_date` terlewati. Monitoring memakai hierarchy penempatan dan cakupan unit; approval cuti mengikuti pengisi aktif kursi approver yang tersimpan.
 
@@ -80,6 +81,43 @@ Swagger UI di backend memakai JavaScript dan spesifikasi OpenAPI yang dihasilkan
 
 Dokumentasi memuat request, response, filter, file, dan error. Endpoint login/health tidak memerlukan token; dokumentasi yang terbuka tidak membuka akses endpoint bisnis. Contoh tidak memuat kredensial atau token nyata. Untuk menonaktifkan UI dan JSON, set `OPENAPI_ENABLED=false` lalu recreate backend.
 
+## CRUD administratif
+
+Endpoint baru berada di `/api/v1/admin` dan memerlukan role `ADMIN` aktif di `user_roles`. Hak monitoring pusat maupun kursi supervisor tidak memberikan hak ini. Pemeriksaan role dilakukan dari database pada setiap pemanggilan, bukan dari role yang tersimpan dalam JWT. Frontend dan endpoint bisnis existing tetap digunakan seperti sebelumnya.
+
+Jalankan `docker compose run --rm seed` untuk menambahkan role ADMIN dan jenis event koreksi. Seed tidak mengangkat akun mana pun menjadi admin. Berikan role secara eksplisit kepada akun yang dipilih melalui PostgreSQL:
+
+```sql
+INSERT INTO user_roles(user_id, role_id)
+SELECT u.id, r.id FROM users u CROSS JOIN roles r
+WHERE u.username = 'USERNAME_YANG_DIPILIH' AND u.is_active AND r.code = 'ADMIN' AND r.is_active
+ON CONFLICT DO NOTHING;
+```
+
+Setiap resource berikut mendukung `GET /resource?offset=0&limit=50`, `GET /resource/{id}`, `POST /resource`, `PUT /resource/{id}`, dan `DELETE /resource/{id}`. Batas `limit` adalah 1–200. POST mengembalikan 201, PUT 200, DELETE 204, data tidak ditemukan 404, dan konflik relasi/aturan bisnis 409. PUT mengganti seluruh field input; field opsional yang tidak dikirim menjadi null sesuai schema request di Swagger.
+
+| Resource di `/api/v1/admin` | Cakupan |
+| --- | --- |
+| `users` | Akun; `roleIds`, `monitoringUnitIds`, dan `targetIds` diganti secara atomik. Password wajib saat create, opsional saat update; perubahan password/nonaktif mencabut sesi. Hash tidak dikembalikan. |
+| `organization-units`, `positions`, `assignments` | Struktur unit/kursi dan periode penempatan. Perpindahan dilakukan dengan mengakhiri penempatan lama dan membuat yang baru; identitas penempatan historis tidak diubah. |
+| `customers` | Nasabah dengan referenceNo unik dan daftar segmentIds. Segmen yang sedang dipakai lead tidak bisa dilepas. |
+| `leads` | Metadata dan pemilik lead; status awal Open. Perubahan pemilik/metadata dicatat sebagai event. Lead dengan riwayat bisnis tidak dapat dihapus. |
+| `activities` | Satu aktivitas dengan banyak `results` per lead. Penyimpanan hasil dan current status seluruh lead memakai satu transaksi. Koreksi/hapus hanya untuk aktivitas terakhir setiap lead; pelaksana, waktu, dan daftar lead historis tidak bisa diganti. |
+| `lead-comments` | Komentar lead; author tetap ditentukan server. |
+| `attendance` | Koreksi absensi kerja. Absensi hasil approval cuti tidak dapat diedit/dihapus terpisah. |
+| `leaves` | Pengajuan atas nama user. Hanya pengajuan Pending yang dapat diedit/dihapus. Admin tetap harus menjadi pengisi aktif kursi approver untuk memberi keputusan melalui endpoint decision existing. |
+| `targets` | Definisi target; penugasan melalui targetIds pada users. |
+| `content`, `content-rules` | Isi konten, daftar object key, dan aturan segmentasi penerima. |
+| `master/{resource}` | `customer-categories`, `segments`, `products`, `lead-types`, `status-classes`, `statuses`, `activity-types`, `lead-event-types`, `work-modes`, `leave-types`, `leave-statuses`, `content-types`, `content-categories`, `roles`. |
+
+Kode master existing tidak bisa diganti; buat pilihan baru. Tiga kelas status aplikasi tetap Open/Pending/Closed. Pilihan inti yang dipakai alur aplikasi tidak bisa dihapus/nonaktifkan. `statusClassId` hanya diisi untuk statuses, `description` hanya untuk segments. Pilihan yang sudah direferensikan database menolak hard delete; gunakan `isActive=false` jika bukan pilihan inti. User admin tidak bisa menghapus/menonaktifkan/mencabut hak admin dirinya sendiri.
+
+Respons CRUD berbentuk `{ "id": "uuid", "data": { ... } }`; kolom di dalam data memakai camelCase dan mencakup timestamp. Relasi user/nasabah ada pada respons detail. Media disimpan sebagai object key dan harus sudah tersedia di bucket; endpoint ini tidak mengunggah atau menghapus object MinIO. Penghapusan aktivitas menghitung ulang current status dari aktivitas yang tersisa dan mempertahankan due date bila tidak ada next action date pengganti; koreksi tanggal melalui PUT lead jika diperlukan.
+
+`POST /admin/content/{id}/distribute` mengirim konten yang sudah dipublikasikan ke penerima yang cocok: antar rule memakai OR, antar selector dalam satu rule memakai AND. Selector lead/produk/segmen/tipe/kelas status harus cocok pada lead yang sama milik penerima; selector unit dapat mencakup turunannya. Tanpa rule tidak ada penerima. Pemanggilan ulang hanya menambah penerima baru dan mempertahankan flag baca/riwayat penerima lama. Pantau dengan `GET /admin/content/{id}/deliveries`. User membaca konten sendiri melalui `GET /api/v1/content`, lalu `POST /api/v1/content/{id}/read` untuk mengubah satu flag baca.
+
+Sesi tersedia sebagai `GET /admin/sessions` dan `GET /admin/sessions/{id}` tanpa token/hash. `DELETE /admin/sessions/{id}` mencabut sesi, bukan menghapus riwayat. Event lead hanya dibaca melalui `GET /admin/lead-events`; tidak ada CRUD bebas untuk mengubah histori atau keputusan approval.
+
 ## Perubahan schema dan pengembangan
 
 Migration yang sudah diterapkan tidak diedit. Tambahkan `V2__nama_perubahan.sql`, dan seterusnya, lalu:
@@ -112,7 +150,7 @@ npm run test:design
 npm run test:e2e
 ```
 
-`test:design` memeriksa struktur JSX, atribut class/style, dan CSS terhadap baseline desain. `test:e2e` memakai Playwright; pada Windows menggunakan Edge terpasang, pada Linux jalankan `npx playwright install --with-deps chromium` terlebih dahulu. Docker harus aktif dan image MinIO tersedia. Jalankan test dari clone dengan histori Git lengkap agar image frontend sebelum integrasi dapat dibangun untuk perbandingan visual.
+`test:design` memeriksa struktur JSX, atribut class/style, dan CSS terhadap baseline desain v3. `test:e2e` memakai Playwright; pada Windows menggunakan Edge terpasang, pada Linux jalankan `npx playwright install --with-deps chromium` terlebih dahulu. Docker harus aktif dan image MinIO tersedia. Jalankan test dari clone dengan histori Git lengkap yang mencakup commit mdirectv3 `1ec5662`; perbandingan visual memakai frontend dari commit tersebut, termasuk halaman laporan dan profil.
 
 UI test membuat project Compose `mdirect-e2e`, database `mdirect_e2e`, bucket, container, dan volume tersendiri. Port default test: frontend 33100, frontend baseline 33101, backend 38100, PostgreSQL 35434, MinIO 39100/39101; pastikan port tersebut kosong. Kredensial test disimpan pada file sementara di luar repo. Fixture SQL menolak berjalan pada database selain `mdirect_e2e`. Stack test dibersihkan setelah selesai; database dan volume aplikasi existing tidak dipakai. Tidak ada akun demo baru pada seed aplikasi.
 

@@ -17,6 +17,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
+import org.jooq.Check;
 import org.jooq.Condition;
 import org.jooq.Field;
 import org.jooq.ForeignKey;
@@ -35,6 +36,7 @@ import org.jooq.TableField;
 import org.jooq.TableOptions;
 import org.jooq.UniqueKey;
 import org.jooq.impl.DSL;
+import org.jooq.impl.Internal;
 import org.jooq.impl.SQLDataType;
 import org.jooq.impl.TableImpl;
 
@@ -99,6 +101,21 @@ public class Statuses extends TableImpl<Record> {
      * The column <code>public.statuses.updated_at</code>.
      */
     public final TableField<Record, OffsetDateTime> UPDATED_AT = createField(DSL.name("updated_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6).nullable(false).defaultValue(DSL.field(DSL.raw("CURRENT_TIMESTAMP"), SQLDataType.TIMESTAMPWITHTIMEZONE)), this, "");
+
+    /**
+     * The column <code>public.statuses.outcome_type</code>.
+     */
+    public final TableField<Record, String> OUTCOME_TYPE = createField(DSL.name("outcome_type"), SQLDataType.VARCHAR(16).nullable(false).defaultValue(DSL.field(DSL.raw("'NEUTRAL'::character varying"), SQLDataType.VARCHAR)), this, "");
+
+    /**
+     * The column <code>public.statuses.outcome_label</code>.
+     */
+    public final TableField<Record, String> OUTCOME_LABEL = createField(DSL.name("outcome_label"), SQLDataType.VARCHAR(80), this, "");
+
+    /**
+     * The column <code>public.statuses.is_selectable_result</code>.
+     */
+    public final TableField<Record, Boolean> IS_SELECTABLE_RESULT = createField(DSL.name("is_selectable_result"), SQLDataType.BOOLEAN.nullable(false).defaultValue(DSL.field(DSL.raw("true"), SQLDataType.BOOLEAN)), this, "");
 
     private Statuses(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
@@ -244,6 +261,13 @@ public class Statuses extends TableImpl<Record> {
             _leads = new LeadsPath(this, null, Keys.LEADS__FK_LEADS_CURRENT_STATUS_ID.getInverseKey());
 
         return _leads;
+    }
+
+    @Override
+    public List<Check<Record>> getChecks() {
+        return Arrays.asList(
+            Internal.createCheck(this, DSL.name("statuses_outcome_type_check"), "(((outcome_type)::text = ANY ((ARRAY['WON'::character varying, 'LOST'::character varying, 'SYSTEM'::character varying, 'NEUTRAL'::character varying])::text[])))", true)
+        );
     }
 
     @Override

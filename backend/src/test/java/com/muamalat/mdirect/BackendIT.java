@@ -537,7 +537,21 @@ class BackendIT {
     String auth = bearer("sales1");
     mvc.perform(get("/api/v1/leads/" + overdue).header("Authorization", auth))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.canEdit").value(true));
+        .andExpect(jsonPath("$.canEdit").value(false));
+    mvc.perform(
+            multipart("/api/v1/leads/" + overdue + "/follow-up")
+                .param("activityType", "CALL")
+                .param("activityResult", "HUBUNGI_LAGI_NANTI")
+                .header("Authorization", auth))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("melewati tenggat")));
+    mvc.perform(
+            multipart("/api/v1/leads/" + overdue + "/activities")
+                .param("activityType", "CALL")
+                .param("activityResult", "HUBUNGI_LAGI_NANTI")
+                .header("Authorization", auth))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("melewati tenggat")));
     mvc.perform(get("/api/v1/leads/" + expired).header("Authorization", auth))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.canEdit").value(false));
@@ -550,10 +564,10 @@ class BackendIT {
             .from(LEADS)
             .where(LEADS.ID.eq(expired))
             .fetchOne(LEADS.CURRENT_STATUS_ID));
-    assertEquals(1, leads.closeExpired());
+    assertEquals(2, leads.closeExpired());
     assertEquals(0, leads.closeExpired());
     assertEquals(
-        lookup("statuses", "OPEN"),
+        lookup("statuses", "CLOSED_BY_SYSTEM"),
         dsl.select(LEADS.CURRENT_STATUS_ID)
             .from(LEADS)
             .where(LEADS.ID.eq(overdue))
@@ -565,11 +579,12 @@ class BackendIT {
             .where(LEADS.ID.eq(inclusive))
             .fetchOne(LEADS.CURRENT_STATUS_ID));
     assertEquals(1, dsl.fetchCount(LEAD_EVENTS, LEAD_EVENTS.LEAD_ID.eq(expired)));
+    assertEquals(1, dsl.fetchCount(LEAD_EVENTS, LEAD_EVENTS.LEAD_ID.eq(overdue)));
   }
 
   @Test
   void uploadIsPrivateAndReturnedUrlsWorkWithoutFrontendChanges() throws Exception {
-    UUID id = lead(rm1, branchA, today().minusDays(1), today().plusDays(5));
+    UUID id = lead(rm1, branchA, today().plusDays(1), today().plusDays(5));
     String auth = bearer("sales1");
     mvc.perform(
             multipart("/api/v1/leads/" + id + "/follow-up")
@@ -836,6 +851,217 @@ class BackendIT {
     assertEquals(1, dsl.fetchCount(ATTENDANCE));
   }
 
+  private String adminToken() throws Exception {
+    dsl.insertInto(USER_ROLES).set(USER_ROLES.USER_ID, hq)
+        .set(USER_ROLES.ROLE_ID, lookup("roles", "ADMIN")).onConflictDoNothing().execute();
+    return bearer("hq");
+  }
+
+  private JsonNode adminCall(String auth, String method, String path, Object body, int expected) throws Exception {
+    var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+        .request(org.springframework.http.HttpMethod.valueOf(method), "/api/v1" + path)
+        .header("Authorization", auth);
+    if (body != null) request.contentType("application/json").content(json.writeValueAsString(body));
+    var result = mvc.perform(request).andExpect(status().is(expected)).andReturn().getResponse().getContentAsString();
+    return result.isBlank() ? json.nullNode() : json.readTree(result);
+  }
+
+  private UUID recordId(JsonNode value) { return UUID.fromString(value.path("id").asText()); }
+
+  @Test
+  void adminCrudIsSeparateFromMonitoringAndMasterCodesRemainStable() throws Exception {
+    String monitor = bearer("hq");
+    adminCall(monitor, "GET", "/admin/users", null, 403);
+    adminCall(bearer("head"), "GET", "/admin/organization-units", null, 403);
+    String auth = adminToken();
+    for (String module : List.of("users", "organization-units", "positions", "assignments", "customers",
+        "targets", "content", "content-rules", "leads", "activities", "attendance", "leaves",
+        "lead-comments", "sessions", "lead-events"))
+      adminCall(auth, "GET", "/admin/" + module, null, 200);
+    for (var resource : com.muamalat.mdirect.model.master.ManagedMaster.values())
+      adminCall(auth, "GET", "/admin/master/" + resource.path, null, 200);
+    adminCall(auth, "GET", "/admin/users?limit=201", null, 400);
+    adminCall(auth, "GET", "/admin/master/not-a-table", null, 404);
+    var product = Map.of("code", "TEST-PRODUCT", "name", "Synthetic product", "isActive", true);
+    UUID id = recordId(adminCall(auth, "POST", "/admin/master/products", product, 201));
+    adminCall(auth, "POST", "/admin/master/products", product, 409);
+    adminCall(auth, "GET", "/admin/master/products/" + id, null, 200);
+    adminCall(auth, "PUT", "/admin/master/products/" + id,
+        Map.of("code", "CHANGED", "name", "Changed", "isActive", true), 409);
+    adminCall(auth, "PUT", "/admin/master/products/" + id,
+        Map.of("code", "TEST-PRODUCT", "name", "Changed", "isActive", false), 200);
+    adminCall(auth, "DELETE", "/admin/master/products/" + id, null, 204);
+    adminCall(auth, "GET", "/admin/master/products/" + id, null, 404);
+    adminCall(auth, "DELETE", "/admin/master/roles/" + lookup("roles", "ADMIN"), null, 409);
+    adminCall(auth, "PUT", "/admin/master/statuses/" + lookup("statuses", "OPEN"),
+        Map.of("code", "OPEN", "name", "Open", "isActive", false, "statusClassId", lookup("status_classes", "OPEN")), 409);
+  }
+
+  @Test
+  void userCrudHashesPasswordsManagesLinksAndRevokesSessions() throws Exception {
+    String auth = adminToken();
+    var target = adminCall(auth, "POST", "/admin/targets",
+        Map.of("name", "Synthetic target", "targetValue", 30, "description", "Test", "isActive", true), 201);
+    var user = new LinkedHashMap<String, Object>();
+    user.put("username", "created-user"); user.put("salesAccount", "CREATED-USER");
+    user.put("fullName", "Synthetic new user"); user.put("password", "synthetic-long-password");
+    user.put("isActive", true); user.put("roleIds", List.of());
+    user.put("monitoringUnitIds", List.of(branchA)); user.put("targetIds", List.of(recordId(target)));
+    var created = adminCall(auth, "POST", "/admin/users", user, 201);
+    UUID id = recordId(created);
+    assertFalse(created.toString().contains("password"));
+    String stored = dsl.select(USERS.PASSWORD_HASH).from(USERS).where(USERS.ID.eq(id)).fetchOne(USERS.PASSWORD_HASH);
+    assertTrue(passwords.matches("synthetic-long-password", stored));
+    var login = adminCall(auth, "POST", "/auth/login",
+        Map.of("nik", "created-user", "password", "synthetic-long-password"), 200);
+    String session = "Bearer " + login.path("token").asText();
+    assertFalse(adminCall(auth, "GET", "/admin/sessions", null, 200).toString().contains("sessionTokenHash"));
+    user.put("password", "synthetic-new-password");
+    adminCall(auth, "PUT", "/admin/users/" + id, user, 200);
+    adminCall(session, "GET", "/auth/me", null, 401);
+    adminCall(auth, "DELETE", "/admin/users/" + id, null, 409);
+    assertEquals(1, dsl.fetchCount(USER_MONITORING_SCOPES, USER_MONITORING_SCOPES.USER_ID.eq(id)));
+    var self = new LinkedHashMap<>(user);
+    self.put("username", "hq"); self.put("salesAccount", "HQ"); self.put("isActive", false);
+    adminCall(auth, "PUT", "/admin/users/" + hq, self, 409);
+    UUID unused = recordId(adminCall(auth, "POST", "/admin/users",
+        Map.of("username", "unused", "salesAccount", "UNUSED", "fullName", "Unused",
+            "password", "synthetic-long-password", "isActive", true, "roleIds", List.of(),
+            "monitoringUnitIds", List.of(), "targetIds", List.of()), 201));
+    adminCall(auth, "DELETE", "/admin/users/" + unused, null, 204);
+    adminCall(auth, "DELETE", "/admin/targets/" + recordId(target), null, 204);
+    assertEquals(0, dsl.fetchCount(USER_TARGETS));
+  }
+
+  @Test
+  void organizationCrudRejectsCyclesAndOverlappingAssignments() throws Exception {
+    String auth = adminToken();
+    UUID unit = recordId(adminCall(auth, "POST", "/admin/organization-units",
+        Map.of("parentUnitId", branchA, "code", "TEST-UNIT", "name", "Test unit", "address", "Synthetic address",
+            "region", "Test region", "isActive", true), 201));
+    adminCall(auth, "PUT", "/admin/organization-units/" + branchA,
+        Map.of("parentUnitId", unit, "code", "BR-A", "name", "Branch A", "isActive", true), 409);
+    UUID position = recordId(adminCall(auth, "POST", "/admin/positions",
+        Map.of("organizationUnitId", unit, "reportsToPositionId", headPosition,
+            "code", "TEST-POS", "name", "Test seat", "isActive", true), 201));
+    var assignment = new LinkedHashMap<String, Object>();
+    assignment.put("userId", rm1); assignment.put("positionId", position);
+    assignment.put("isPrimary", false); assignment.put("validFrom", OffsetDateTime.now().minusMinutes(1));
+    UUID id = recordId(adminCall(auth, "POST", "/admin/assignments", assignment, 201));
+    var overlapping = new LinkedHashMap<>(assignment); overlapping.put("userId", rm2);
+    adminCall(auth, "POST", "/admin/assignments", overlapping, 409);
+    assignment.put("validUntil", OffsetDateTime.now().plusDays(1));
+    adminCall(auth, "PUT", "/admin/assignments/" + id, assignment, 200);
+    adminCall(auth, "DELETE", "/admin/positions/" + position, null, 409);
+    adminCall(auth, "DELETE", "/admin/assignments/" + id, null, 204);
+    adminCall(auth, "DELETE", "/admin/positions/" + position, null, 204);
+    adminCall(auth, "DELETE", "/admin/organization-units/" + unit, null, 204);
+  }
+
+  @Test
+  void customerAndLeadCrudProtectMembershipAndPipelineHistory() throws Exception {
+    String auth = adminToken();
+    UUID segment = lookup("segments", "LEADS_HO");
+    var customer = new LinkedHashMap<String, Object>();
+    customer.put("referenceNo", "SYNTHETIC-CRUD"); customer.put("name", "Synthetic customer");
+    customer.put("customerCategoryId", lookup("customer_categories", "INDIVIDU"));
+    customer.put("segmentIds", List.of(segment));
+    UUID client = recordId(adminCall(auth, "POST", "/admin/customers", customer, 201));
+    var lead = Map.of("customerId", client, "segmentId", segment, "productId", lookup("products", "TAB_HIJRAH"),
+        "leadTypeId", lookup("lead_types", "CAMPAIGN"), "assignedToUserId", rm1,
+        "amount", 200, "currencyCode", "IDR", "dueDate", today().plusDays(1), "expiredDate", today().plusDays(5));
+    UUID id = recordId(adminCall(auth, "POST", "/admin/leads", lead, 201));
+    adminCall(auth, "PUT", "/admin/leads/" + id, lead, 200);
+    assertEquals(2, dsl.fetchCount(LEAD_EVENTS, LEAD_EVENTS.LEAD_ID.eq(id)));
+    customer.put("segmentIds", List.of());
+    adminCall(auth, "PUT", "/admin/customers/" + client, customer, 409);
+    assertEquals(1, dsl.fetchCount(CUSTOMER_SEGMENTS, CUSTOMER_SEGMENTS.CUSTOMER_ID.eq(client)));
+    adminCall(auth, "DELETE", "/admin/customers/" + client, null, 409);
+    adminCall(auth, "DELETE", "/admin/leads/" + id, null, 409);
+    UUID fresh = recordId(adminCall(auth, "POST", "/admin/leads", lead, 201));
+    adminCall(auth, "DELETE", "/admin/leads/" + fresh, null, 204);
+    UUID comment = recordId(adminCall(auth, "POST", "/admin/lead-comments", Map.of("leadId", id, "body", "Test comment"), 201));
+    adminCall(auth, "PUT", "/admin/lead-comments/" + comment, Map.of("leadId", id, "body", "Edited comment"), 200);
+    adminCall(auth, "DELETE", "/admin/lead-comments/" + comment, null, 204);
+  }
+
+  @Test
+  void administrativeLeaveKeepsApprovalAtTheDirectSupervisorAndAttendanceConsistent() throws Exception {
+    String auth = adminToken();
+    var request = Map.of("applicantUserId", rm1, "leaveTypeId", lookup("leave_types", "ANNUAL_LEAVE"),
+        "startDate", today().plusDays(3), "endDate", today().plusDays(4), "reason", "Synthetic leave",
+        "attachmentKeys", List.of("leaves/synthetic.pdf"));
+    UUID id = recordId(adminCall(auth, "POST", "/admin/leaves", request, 201));
+    adminCall(auth, "PUT", "/admin/leaves/" + id, request, 200);
+    adminCall(auth, "POST", "/leaves/" + id + "/decision", Map.of("decision", "APPROVED"), 403);
+    adminCall(bearer("head"), "POST", "/leaves/" + id + "/decision", Map.of("decision", "APPROVED"), 200);
+    adminCall(auth, "PUT", "/admin/leaves/" + id, request, 409);
+    adminCall(auth, "DELETE", "/admin/leaves/" + id, null, 409);
+    UUID generated = dsl.select(ATTENDANCE.ID).from(ATTENDANCE).where(ATTENDANCE.LEAVE_REQUEST_ID.eq(id))
+        .orderBy(ATTENDANCE.ID).limit(1).fetchOne(ATTENDANCE.ID);
+    adminCall(auth, "DELETE", "/admin/attendance/" + generated, null, 409);
+    UUID pending = recordId(adminCall(auth, "POST", "/admin/leaves", request, 201));
+    adminCall(auth, "DELETE", "/admin/leaves/" + pending, null, 204);
+    var attendance = Map.of("userId", rm2, "businessDate", today().plusDays(5), "workModeId", lookup("work_modes", "WFH"));
+    UUID att = recordId(adminCall(auth, "POST", "/admin/attendance", attendance, 201));
+    adminCall(auth, "POST", "/admin/attendance", attendance, 409);
+    adminCall(auth, "PUT", "/admin/attendance/" + att, attendance, 200);
+    adminCall(auth, "DELETE", "/admin/attendance/" + att, null, 204);
+  }
+
+  @Test
+  void multiLeadActivityCrudIsAtomicAndRestoresCurrentStatusesWhenDeletingLatest() throws Exception {
+    String auth = adminToken();
+    UUID first = lead(rm1, branchA, today(), today().plusDays(5));
+    UUID second = lead(rm2, branchA, today(), today().plusDays(5));
+    UUID pending = lookup("statuses", "PENDING"), open = lookup("statuses", "OPEN");
+    var activity = new LinkedHashMap<String, Object>();
+    activity.put("activityTypeId", lookup("activity_types", "CALL")); activity.put("performedBy", rm1);
+    activity.put("occurredAt", OffsetDateTime.now().minusMinutes(1)); activity.put("description", "Synthetic call");
+    activity.put("photoKeys", List.of("activities/synthetic.png"));
+    activity.put("results", List.of(Map.of("leadId", first, "statusId", pending), Map.of("leadId", second, "statusId", open)));
+    UUID id = recordId(adminCall(auth, "POST", "/admin/activities", activity, 201));
+    assertEquals(2, dsl.fetchCount(LEAD_ACTIVITIES, LEAD_ACTIVITIES.ACTIVITY_ID.eq(id)));
+    assertEquals(pending, leads.state(first, false).statusId());
+    activity.put("results", List.of(Map.of("leadId", first, "statusId", open), Map.of("leadId", second, "statusId", pending)));
+    adminCall(auth, "PUT", "/admin/activities/" + id, activity, 200);
+    assertEquals(pending, leads.state(second, false).statusId());
+    var invalid = new LinkedHashMap<>(activity);
+    invalid.put("occurredAt", OffsetDateTime.now());
+    invalid.put("results", List.of(Map.of("leadId", first, "statusId", pending), Map.of("leadId", second, "statusId", UUID.randomUUID())));
+    adminCall(auth, "POST", "/admin/activities", invalid, 400);
+    assertEquals(1, dsl.fetchCount(ACTIVITIES));
+    assertEquals(open, leads.state(first, false).statusId());
+    adminCall(auth, "DELETE", "/admin/activities/" + id, null, 204);
+    assertEquals(0, dsl.fetchCount(ACTIVITIES));
+    assertEquals(open, leads.state(first, false).statusId());
+    assertEquals(open, leads.state(second, false).statusId());
+  }
+
+  @Test
+  void contentCrudSegmentsDeliveryAndPreservesReadTrackingOnRedistribution() throws Exception {
+    String auth = adminToken();
+    UUID type = lookup("content_types", "NEWS");
+    var content = Map.of("contentTypeId", type, "title", "Synthetic announcement", "body", "Test body",
+        "mediaKeys", List.of("content/synthetic.pdf"), "publishedAt", OffsetDateTime.now().minusDays(1),
+        "isFeatured", false, "isActive", true);
+    UUID id = recordId(adminCall(auth, "POST", "/admin/content", content, 201));
+    UUID rule = recordId(adminCall(auth, "POST", "/admin/content-rules",
+        Map.of("contentItemId", id, "userId", rm1, "includeDescendants", false), 201));
+    assertEquals(1, adminCall(auth, "POST", "/admin/content/" + id + "/distribute", null, 200).path("newDeliveries").asInt());
+    String sales = bearer("sales1");
+    assertEquals(1, adminCall(sales, "GET", "/content", null, 200).size());
+    adminCall(bearer("outside"), "POST", "/content/" + id + "/read", null, 404);
+    adminCall(sales, "POST", "/content/" + id + "/read", null, 204);
+    assertEquals(0, adminCall(auth, "POST", "/admin/content/" + id + "/distribute", null, 200).path("newDeliveries").asInt());
+    assertTrue(adminCall(auth, "GET", "/admin/content/" + id + "/deliveries", null, 200).get(0).path("data").path("isRead").asBoolean());
+    adminCall(auth, "PUT", "/admin/content/" + id, content, 200);
+    adminCall(auth, "DELETE", "/admin/content/" + id, null, 409);
+    adminCall(auth, "DELETE", "/admin/content-rules/" + rule, null, 204);
+    UUID draft = recordId(adminCall(auth, "POST", "/admin/content", content, 201));
+    adminCall(auth, "DELETE", "/admin/content/" + draft, null, 204);
+  }
+
   @Test
   void dashboardTeamVisitsAttendanceAndXlsxRemainCompatible() throws Exception {
     UUID id = lead(rm1, branchA, today(), today().plusDays(5));
@@ -864,6 +1090,67 @@ class BackendIT {
                 .content("{\"workMode\":\"WFH\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.workModeCode").value("WFH"));
+    mvc.perform(
+            post("/api/v1/attendance/check-in")
+                .header("Authorization", sales)
+                .contentType("application/json")
+                .content("{\"workMode\":\"WFO\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(
+            jsonPath("$.message")
+                .value("Status kehadiran hari ini sudah terkunci dan tidak dapat diubah lagi."));
+    mvc.perform(
+            post("/api/v1/attendance/check-in")
+                .header("Authorization", sales)
+                .contentType("application/json")
+                .content("{\"workMode\":\"CUTI\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(
+            jsonPath("$.message")
+                .value("Status kehadiran hari ini sudah terkunci dan tidak dapat diubah lagi."));
+    mvc.perform(get("/api/v1/attendance/today").header("Authorization", sales))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.workModeCode").value("WFH"));
+    var preview =
+        mvc.perform(
+                get("/api/v1/reports/preview")
+                    .param("scope", "team")
+                    .param("page", "0")
+                    .param("size", "25")
+                    .header("Authorization", auth))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalRows").value(1))
+            .andExpect(jsonPath("$.totalAmount").value(100.25))
+            .andExpect(jsonPath("$.page").value(0))
+            .andExpect(jsonPath("$.size").value(25))
+            .andExpect(jsonPath("$.totalPages").value(1))
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].salesAccount").value("SALES1"))
+            .andExpect(jsonPath("$.items[0].upline").value("HEAD"))
+            .andExpect(jsonPath("$.items[0].clientName").value("Synthetic Customer"))
+            .andExpect(jsonPath("$.items[0].leadsType").value("Own Lead"))
+            .andExpect(jsonPath("$.items[0].status").value("Pending"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    var previewRow = json.readTree(preview).path("items").get(0);
+    mvc.perform(
+            get("/api/v1/reports/preview")
+                .param("scope", "team")
+                .param("leadsType", "OWN_LEAD")
+                .header("Authorization", auth))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalRows").value(1));
+    mvc.perform(
+            get("/api/v1/reports/preview")
+                .param("scope", "team")
+                .header("Authorization", sales))
+        .andExpect(status().isForbidden());
+    mvc.perform(
+            get("/api/v1/reports/export")
+                .param("scope", "team")
+                .header("Authorization", sales))
+        .andExpect(status().isForbidden());
     var export =
         mvc.perform(
                 get("/api/v1/reports/export").param("scope", "team").header("Authorization", auth))
@@ -872,8 +1159,20 @@ class BackendIT {
             .getResponse()
             .getContentAsByteArray();
     try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(export))) {
-      assertEquals(17, workbook.getSheetAt(0).getRow(0).getLastCellNum());
-      assertEquals(1, workbook.getSheetAt(0).getLastRowNum());
+      var sheet = workbook.getSheetAt(0);
+      assertEquals("MyReport", sheet.getSheetName());
+      assertEquals(17, sheet.getRow(0).getLastCellNum());
+      assertEquals(1, sheet.getLastRowNum());
+      assertEquals(
+          previewRow.path("referenceNo").asText(),
+          sheet.getRow(1).getCell(3).getStringCellValue());
+      assertEquals(
+          previewRow.path("clientName").asText(),
+          sheet.getRow(1).getCell(4).getStringCellValue());
+      assertEquals(
+          previewRow.path("amount").asDouble(),
+          sheet.getRow(1).getCell(13).getNumericCellValue(),
+          0.001);
     }
   }
 }

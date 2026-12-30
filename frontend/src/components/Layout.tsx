@@ -10,8 +10,9 @@ import {
   LogOut,
   Menu,
   X,
+  ArrowLeft,
 } from 'lucide-react';
-import { User, api } from '../api';
+import { User } from '../api';
 
 export type NavKey =
   | 'dashboard'
@@ -21,14 +22,21 @@ export type NavKey =
   | 'monitoring-team'
   | 'new-lead'
   | 'lead-detail'
-  | 'downline-leads';
+  | 'downline-leads'
+  | 'report-leads'
+  | 'report-team-leads'
+  | 'profile';
 
 interface LayoutProps {
   user: User;
   activeNav: NavKey;
   returnNav?: NavKey;
   title: string;
+  titleBadge?: React.ReactNode;
   subtitle: string;
+  mobileSubtitle?: string;
+  headerAction?: React.ReactNode;
+  onMobileBack?: () => void;
   onNavigate: (key: NavKey) => void;
   onLogout: () => void;
   leadCount?: number;
@@ -40,7 +48,11 @@ export function Layout({
   activeNav,
   returnNav,
   title,
+  titleBadge,
   subtitle,
+  mobileSubtitle,
+  headerAction,
+  onMobileBack,
   onNavigate,
   onLogout,
   leadCount = 0,
@@ -71,7 +83,7 @@ export function Layout({
         onClick();
         setDrawerOpen(false);
       }}
-      className={`w-full flex items-center justify-between h-[38px] rounded-lg transition-colors text-[13px] ${
+      className={`w-full flex items-center justify-between h-[38px] lg:h-[34px] rounded-lg transition-colors text-[13px] ${
         isActive
           ? 'bg-[#4A1E7A] text-white font-semibold pl-2.5 pr-2.5'
           : 'text-[#D8CCF0] hover:bg-white/5 font-medium pl-3 pr-2.5'
@@ -112,11 +124,23 @@ export function Layout({
         </button>
       </div>
 
-      {/* User Summary */}
-      <div className="px-3.5 pt-3.5 pb-2">
-        <div className="p-3 rounded-[10px] bg-white/[0.06] border border-white/10 space-y-2.5">
+      {/* User Summary (clickable to /profile) */}
+      <div className="px-3.5 pt-3.5 pb-2 lg:px-3 lg:pt-2.5 lg:pb-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate('profile');
+            setDrawerOpen(false);
+          }}
+          aria-label="Buka halaman Profile dan Upline"
+          className={`w-full text-left p-3 lg:p-2.5 rounded-[10px] border space-y-2.5 lg:space-y-1.5 transition-colors cursor-pointer ${
+            activeNav === 'profile'
+              ? 'bg-white/[0.12] border-[#C59B48]/70'
+              : 'bg-white/[0.06] border-white/10 hover:bg-white/[0.10] hover:border-white/20'
+          }`}
+        >
           <div className="flex items-center gap-2.5">
-            <div className="w-[34px] h-[34px] rounded-lg bg-[#5B2C91] border border-white/15 flex items-center justify-center text-[12px] font-bold">
+            <div className="w-[34px] h-[34px] lg:w-[30px] lg:h-[30px] rounded-lg bg-[#5B2C91] border border-white/15 flex items-center justify-center text-[12px] font-bold shrink-0">
               {initials}
             </div>
             <div className="min-w-0">
@@ -124,7 +148,7 @@ export function Layout({
               <div className="text-[11px] text-[#C4B5DE] truncate">{user.position}</div>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 lg:gap-1">
             <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-semibold text-[#EDE9FE]">
               {user.salesAccount}
             </span>
@@ -137,11 +161,11 @@ export function Layout({
               {attLabel}
             </span>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-0.5">
+      <nav className="flex-1 overflow-y-auto px-2.5 py-2 lg:py-1.5 space-y-0.5">
         {navItem(
           'Dashboard',
           <LayoutGrid className="w-4 h-4" />,
@@ -149,7 +173,7 @@ export function Layout({
           () => onNavigate('dashboard')
         )}
 
-        <div className="pt-3 pb-1 px-3 text-[10px] font-semibold tracking-wider text-[#9A8AB8]">ACTIVITY</div>
+        <div className="pt-3 pb-1 lg:pt-2 lg:pb-0.5 px-3 text-[10px] font-semibold tracking-wider text-[#9A8AB8]">ACTIVITY</div>
         {navItem(
           'My Leads',
           <FileText className="w-4 h-4" />,
@@ -169,7 +193,7 @@ export function Layout({
             () => onNavigate('monitoring-team')
           )}
 
-        <div className="pt-3 pb-1 px-3 text-[10px] font-semibold tracking-wider text-[#9A8AB8]">ATTENDANCE</div>
+        <div className="pt-3 pb-1 lg:pt-2 lg:pb-0.5 px-3 text-[10px] font-semibold tracking-wider text-[#9A8AB8]">ATTENDANCE</div>
         {navItem('My Leaves', <Calendar className="w-4 h-4" />, activeNav === 'my-leaves', () =>
           onNavigate('my-leaves')
         )}
@@ -178,22 +202,46 @@ export function Layout({
             onNavigate('leave-requests')
           )}
 
-        <div className="pt-3 pb-1 px-3 text-[10px] font-semibold tracking-wider text-[#9A8AB8]">REPORTING</div>
-        {navItem('Leads Report', <FileSpreadsheet className="w-4 h-4" />, false, () =>
-          api.downloadReport('my').catch((e) => alert(e.message))
+        <div className="pt-3 pb-1 lg:pt-2 lg:pb-0.5 px-3 text-[10px] font-semibold tracking-wider text-[#9A8AB8]">REPORTING</div>
+        {navItem('Leads Report', <FileSpreadsheet className="w-4 h-4" />, activeNav === 'report-leads', () =>
+          onNavigate('report-leads')
         )}
         {isSpv &&
-          navItem('Team Leads Report', <FileSpreadsheet className="w-4 h-4" />, false, () =>
-            api.downloadReport('team').catch((e) => alert(e.message))
+          navItem('Team Leads Report', <FileSpreadsheet className="w-4 h-4" />, activeNav === 'report-team-leads', () =>
+            onNavigate('report-team-leads')
           )}
 
-        <div className="pt-3 pb-1 px-3 text-[10px] font-semibold tracking-wider text-[#9A8AB8]">ACCOUNT</div>
-        {navItem('Profile & Upline', <UserIcon className="w-4 h-4" />, false, () =>
-          alert(
-            `Sales Account: ${user.salesAccount}\nUsername: ${user.username}\nNama: ${user.name}\nJabatan: ${user.position}\nUnit: ${user.unitName}\nUpline: ${user.uplineName ? `${user.uplineName} (${user.uplineSalesAccount})` : '-'}`
-          )
+        <div className="pt-3 pb-1 lg:pt-2 lg:pb-0.5 px-3 text-[10px] font-semibold tracking-wider text-[#9A8AB8]">ACCOUNT</div>
+        {navItem('Profile & Upline', <UserIcon className="w-4 h-4" />, activeNav === 'profile', () =>
+          onNavigate('profile')
         )}
+        <div className="lg:hidden pt-3 mt-2 border-t border-white/10">
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerOpen(false);
+              onLogout();
+            }}
+            className="w-full flex items-center gap-2.5 h-[40px] px-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[13px] font-semibold transition-colors"
+          >
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span>Keluar</span>
+          </button>
+        </div>
       </nav>
+
+      {/* Desktop Sign Out (subtle neutral button above sidebar footer) */}
+      <div className="hidden lg:block px-2.5 py-1.5 border-t border-white/10">
+        <button
+          type="button"
+          onClick={onLogout}
+          aria-label="Sign Out"
+          className="w-full flex items-center gap-2.5 h-[34px] px-3 rounded-lg text-[#C4B5DE] hover:text-white hover:bg-white/[0.06] text-[13px] font-medium transition-colors"
+        >
+          <LogOut className="w-4 h-4 shrink-0 opacity-80" />
+          <span>Sign Out</span>
+        </button>
+      </div>
 
       {/* Footer */}
       <div className="h-[44px] px-4 flex items-center justify-between bg-[#250F40] border-t border-white/10 text-[11px]">
@@ -221,47 +269,54 @@ export function Layout({
         {/* Top Bar */}
         <header className="sticky top-0 z-20 min-h-[64px] lg:h-[68px] bg-white border-b border-[#E5E7EB] px-3.5 sm:px-4 lg:px-7 py-2 lg:py-0 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="Buka menu navigasi"
-              className="lg:hidden min-h-[40px] min-w-[40px] rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white inline-flex items-center justify-center shrink-0 transition-colors"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
+            {onMobileBack ? (
+              <button
+                type="button"
+                onClick={onMobileBack}
+                aria-label="Kembali"
+                className="lg:hidden min-h-[40px] min-w-[40px] rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white inline-flex items-center justify-center shrink-0 transition-colors"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                aria-label="Buka menu navigasi"
+                className="lg:hidden min-h-[40px] min-w-[40px] rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white inline-flex items-center justify-center shrink-0 transition-colors"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+            )}
             <div className="min-w-0">
-              <h1 className="text-[16px] lg:text-[18px] font-bold text-[#111827] truncate">{title}</h1>
-              <p className="text-[12px] text-[#6B7280] truncate">{subtitle}</p>
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-[16px] lg:text-[18px] font-bold text-[#111827] truncate">{title}</h1>
+                {titleBadge && <span className="hidden lg:inline-flex shrink-0">{titleBadge}</span>}
+              </div>
+              {subtitle && (
+                <p className="hidden lg:block text-[12px] text-[#6B7280] truncate tabular-nums">{subtitle}</p>
+              )}
+              {(mobileSubtitle !== undefined ? mobileSubtitle : subtitle) && (
+                <p className="lg:hidden text-[12px] text-[#6B7280] truncate tabular-nums">
+                  {mobileSubtitle !== undefined ? mobileSubtitle : subtitle}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden sm:flex h-[34px] px-2.5 lg:px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] items-center gap-1.5 text-[12px] font-medium text-[#374151]">
-              <UserIcon className="w-3.5 h-3.5 text-[#5B2C91]" />
-              <span>{user.name}</span>
-              <span>({user.salesAccount})</span>
-            </div>
-            <button
-              type="button"
-              onClick={onLogout}
-              aria-label="Keluar"
-              className="min-h-[40px] sm:min-h-0 sm:h-[34px] px-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] flex items-center justify-center gap-1.5 text-[13px] sm:text-[12px] font-semibold text-white transition-colors shrink-0"
-            >
-              <LogOut className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-white shrink-0" />
-              <span className="sm:hidden">Keluar</span>
-              <span className="hidden sm:inline">Sign Out</span>
-            </button>
-          </div>
+          {headerAction && (
+            <div className="hidden lg:flex items-center gap-2 shrink-0">{headerAction}</div>
+          )}
         </header>
 
-        <main className="flex-1 p-4 pb-24 lg:p-7 lg:pb-7 max-w-[1280px] w-full mx-auto">{children}</main>
+        <main className="flex-1 min-w-0 p-4 pb-24 lg:p-7 lg:pb-7 max-w-[1280px] w-full mx-auto">{children}</main>
 
-        {/* Mobile Bottom Navigation Bar (4 Main Menus, 35+ Thumb-Friendly) */}
+        {/* Mobile Bottom Navigation Bar (3 Main Menus — Izin Cuti & Keluar inside Menu Lain drawer) */}
         <nav
           aria-label="Navigasi utama mobile"
           className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-white border-t border-[#E5E7EB] shadow-[0_-2px_10px_rgba(17,24,39,0.06)]"
         >
-          <div className="grid grid-cols-4 min-h-[64px]">
+          <div className="grid grid-cols-3 min-h-[64px]">
             {(() => {
               const isDashActive =
                 activeNav === 'dashboard' || (activeNav === 'lead-detail' && returnNav === 'dashboard');
@@ -273,6 +328,14 @@ export function Layout({
                 activeNav === 'my-leads' ||
                 activeNav === 'new-lead' ||
                 (activeNav === 'lead-detail' && returnNav === 'my-leads');
+              const isMoreActive =
+                drawerOpen ||
+                activeNav === 'profile' ||
+                activeNav === 'my-leaves' ||
+                activeNav === 'leave-requests' ||
+                activeNav === 'report-leads' ||
+                activeNav === 'report-team-leads' ||
+                (isSpv && isMyLeadsActive);
 
               const items = isSpv
                 ? [
@@ -293,18 +356,10 @@ export function Layout({
                       onClick: () => onNavigate('monitoring-team'),
                     },
                     {
-                      key: 'leave',
-                      label: 'Izin Cuti',
-                      icon: <CalendarCheck className="w-5 h-5" />,
-                      active: activeNav === 'leave-requests',
-                      badge: 0,
-                      onClick: () => onNavigate('leave-requests'),
-                    },
-                    {
                       key: 'more',
                       label: 'Menu Lain',
                       icon: <Menu className="w-5 h-5" />,
-                      active: drawerOpen,
+                      active: isMoreActive,
                       badge: 0,
                       onClick: () => setDrawerOpen(true),
                     },
@@ -327,18 +382,10 @@ export function Layout({
                       onClick: () => onNavigate('my-leads'),
                     },
                     {
-                      key: 'leave',
-                      label: 'Cuti',
-                      icon: <Calendar className="w-5 h-5" />,
-                      active: activeNav === 'my-leaves',
-                      badge: 0,
-                      onClick: () => onNavigate('my-leaves'),
-                    },
-                    {
                       key: 'more',
                       label: 'Menu Lain',
                       icon: <Menu className="w-5 h-5" />,
-                      active: drawerOpen,
+                      active: isMoreActive,
                       badge: 0,
                       onClick: () => setDrawerOpen(true),
                     },

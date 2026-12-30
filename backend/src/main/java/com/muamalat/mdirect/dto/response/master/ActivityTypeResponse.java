@@ -4,4 +4,4 @@ import java.time.*;
 import java.util.*;
 
 public record ActivityTypeResponse(
-    UUID id, UUID activityId, String code, String name, boolean requiresGeotag) {}
+    UUID id, UUID activityId, String code, String name, boolean requiresGeotag, String category) {}

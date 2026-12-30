@@ -4,6 +4,7 @@
 package com.muamalat.mdirect.jooq.generated.tables;
 
 
+import com.muamalat.mdirect.jooq.generated.Indexes;
 import com.muamalat.mdirect.jooq.generated.Keys;
 import com.muamalat.mdirect.jooq.generated.Public;
 import com.muamalat.mdirect.jooq.generated.tables.CustomerCategories.CustomerCategoriesPath;
@@ -20,6 +21,7 @@ import java.util.UUID;
 import org.jooq.Condition;
 import org.jooq.Field;
 import org.jooq.ForeignKey;
+import org.jooq.Index;
 import org.jooq.InverseForeignKey;
 import org.jooq.Name;
 import org.jooq.Path;
@@ -155,6 +157,11 @@ public class Customers extends TableImpl<Record> {
     @Override
     public Schema getSchema() {
         return aliased() ? null : Public.PUBLIC;
+    }
+
+    @Override
+    public List<Index> getIndexes() {
+        return Arrays.asList(Indexes.IDX_CUSTOMERS_CATEGORY, Indexes.IDX_CUSTOMERS_NAME_TRGM, Indexes.IDX_CUSTOMERS_REF_TRGM);
     }
 
     @Override

@@ -16,7 +16,7 @@ public record ReportRow(
     LocalDate expiredDate,
     LocalDate closeDate,
     String product,
-    String segment,
+    String productCategory,
     BigDecimal amount,
     String status,
     int aging,

@@ -229,7 +229,7 @@ public class Leads extends TableImpl<Record> {
 
     @Override
     public List<Index> getIndexes() {
-        return Arrays.asList(Indexes.LEADS_CREATOR_DATE, Indexes.LEADS_CUSTOMER_SEGMENT, Indexes.LEADS_OWNER_STATUS, Indexes.LEADS_UNIT_STATUS);
+        return Arrays.asList(Indexes.IDX_LEADS_CLOSED_AT, Indexes.IDX_LEADS_LEAD_TYPE_CREATED, Indexes.IDX_LEADS_OWNER_CREATED_ID, Indexes.IDX_LEADS_STATUS_DUE_DATE, Indexes.IDX_LEADS_UNIT_CREATED_ID, Indexes.LEADS_CREATOR_DATE, Indexes.LEADS_CUSTOMER_SEGMENT, Indexes.LEADS_OWNER_STATUS, Indexes.LEADS_UNIT_STATUS);
     }
 
     @Override

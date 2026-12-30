@@ -72,6 +72,30 @@ public class AccessService {
     if (!hierarchy && !unitScope) throw BusinessException.forbidden();
   }
 
+  public void requireBulkReassign(AccessScope scope, UUID sourceUserId, UUID targetUserId) {
+    requireMonitoring(scope);
+    if (!scope.canMonitor()) throw BusinessException.forbidden();
+    if (sourceUserId.equals(targetUserId))
+      throw BusinessException.conflict("RM tujuan tidak boleh sama dengan RM asal.");
+    var source = users.profile(sourceUserId);
+    var sourcePrimary = source.primary();
+    if (sourcePrimary == null || source.canMonitorTeam())
+      throw BusinessException.badRequest(
+          "RM asal harus merupakan akun RM aktif dengan penempatan utama.");
+    var destination = users.profile(targetUserId);
+    var targetPrimary = destination.primary();
+    if (targetPrimary == null || destination.canMonitorTeam())
+      throw BusinessException.badRequest("Tujuan harus RM aktif dengan penempatan utama.");
+    boolean hierarchy =
+        scope.descendantUsers().contains(sourceUserId)
+            && organizations.containsDescendantPosition(
+                scope.actorId(), targetPrimary.positionId());
+    boolean unitScope =
+        scope.unitIds().contains(sourcePrimary.unitId())
+            && scope.unitIds().contains(targetPrimary.unitId());
+    if (!hierarchy && !unitScope) throw BusinessException.forbidden();
+  }
+
   public Set<UUID> activePositions(UUID actor) {
     users.requireActive(actor);
     var ids = new HashSet<UUID>();

@@ -22,7 +22,9 @@ public class LeadActivityController {
     this.service = service;
   }
 
-  @PostMapping(value = "/follow-up", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  @PostMapping(
+      value = {"/follow-up", "/activities"},
+      consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   @Operation(summary = "Catat follow-up, hasil, geotag, dan foto")
   public FollowUpResponse submit(
       Authentication actor,

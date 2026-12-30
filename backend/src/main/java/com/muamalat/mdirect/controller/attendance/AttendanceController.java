@@ -27,7 +27,9 @@ public class AttendanceController {
   }
 
   @PostMapping("/check-in")
-  @Operation(summary = "Simpan kehadiran WFO atau WFH; CUTI memerlukan approval")
+  @Operation(
+      summary =
+          "Simpan kehadiran WFO atau WFH (terkunci setelah check-in hari ini; perubahan ke mode lain ditolak 409); CUTI memerlukan approval")
   public AttendanceResponse checkIn(
       Authentication actor, @Valid @RequestBody AttendanceRequest request) {
     return service.checkIn(UUID.fromString(actor.getName()), request);

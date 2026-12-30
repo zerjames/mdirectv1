@@ -5,6 +5,23 @@ export interface UserTarget {
   description?: string | null;
 }
 
+export interface UplineNode {
+  level: number;
+  userId?: string | null;
+  salesAccount?: string | null;
+  name?: string | null;
+  positionName: string;
+  unitName?: string | null;
+  region?: string | null;
+}
+
+export interface WorkSchedule {
+  startTime: string;
+  cutoffTime: string;
+  timezone: string;
+  timezoneLabel: string;
+}
+
 export interface User {
   userId: string;
   username: string;
@@ -27,8 +44,10 @@ export interface User {
   uplineSalesAccount?: string | null;
   uplineName?: string | null;
   uplinePositionName?: string | null;
+  uplineChain?: UplineNode[];
   attendanceToday?: string | null;
   attendanceCheckedInAt?: string | null;
+  workSchedule?: WorkSchedule;
   targets?: UserTarget[];
   unreadContentCount?: number;
 }
@@ -164,9 +183,34 @@ export interface TeamMember {
   mktCodes: string;
   attendanceToday: string;
   actionedCount: number;
+  totalLeads?: number;
+  activeLeads?: number;
+  closedTotal?: number;
+  closedWon?: number;
+  closedLost?: number;
   activeCount: number;
   closedCount: number;
+  closedWonCount?: number;
   overdueCount?: number;
+  totalCalls?: number;
+  totalVisits?: number;
+  rangeDays?: number;
+  cutiDays?: number;
+  activeWorkDays?: number;
+  avgCallPerDay?: number;
+  avgVisitPerDay?: number;
+  onLeave?: boolean;
+  performanceStatus?: 'RED' | 'YELLOW' | 'GREEN' | 'CUTI' | string;
+}
+
+export interface MonitoringTeamResponse {
+  supervisor: User;
+  members: TeamMember[];
+  startDate?: string;
+  endDate?: string;
+  rangeDays?: number;
+  callTargetPerDay?: number;
+  visitTargetPerDay?: number;
 }
 
 export interface AssignableRm {
@@ -192,7 +236,14 @@ export interface MasterItem {
 }
 
 export interface MasterData {
-  activities: { id?: string; activityId: string; code?: string; name: string; requiresGeotag: boolean }[];
+  activities: {
+    id?: string;
+    activityId: string;
+    code?: string;
+    name: string;
+    requiresGeotag: boolean;
+    category?: 'CALL' | 'VISIT' | 'OTHER' | string;
+  }[];
   activityResults: {
     id?: string;
     activityResultId: string;
@@ -211,6 +262,7 @@ export interface MasterData {
   workModes?: MasterItem[];
   leaveTypes?: MasterItem[];
   leaveStatuses?: MasterItem[];
+  workSchedule?: WorkSchedule;
   settings: Record<string, string>;
 }
 
@@ -292,6 +344,9 @@ export interface VisitMapApiItem {
   bmName?: string | null;
   product: string;
   status: string;
+  statusCode?: string | null;
+  statusName?: string | null;
+  closedResult?: string | null;
   amount: number;
   activityType: string;
   activityResult: string;
@@ -301,6 +356,35 @@ export interface VisitMapApiItem {
   visitedAt: string;
   photoPath?: string | null;
   photoName?: string | null;
+}
+
+export interface ReportPreviewItem {
+  recordDate: string | null;
+  salesAccount: string;
+  upline: string;
+  referenceNo: string;
+  clientName: string;
+  leadsType: string;
+  activity: string;
+  result: string;
+  createdDate: string | null;
+  expiredDate: string | null;
+  closeDate: string | null;
+  product: string;
+  productCategory: string;
+  amount: number;
+  status: string;
+  aging: number;
+  remarks: string;
+}
+
+export interface ReportPreviewResponse {
+  items: ReportPreviewItem[];
+  totalRows: number;
+  totalAmount: number;
+  page: number;
+  size: number;
+  totalPages: number;
 }
 
 const TOKEN_KEY = 'mdirect_jwt';
@@ -445,6 +529,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  reassignBulkLeads: (payload: { sourceUserId: string; targetUserId: string; reason?: string }) =>
+    req<{
+      message: string;
+      movedCount: number;
+      sourceOwnerUserId: string;
+      targetOwnerUserId: string;
+      movedLeadIds: string[];
+      eventIds: string[];
+    }>('/api/v1/leads/reassign-bulk', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   submitFollowUp: (leadId: string, formData: FormData) =>
     req<{ message: string }>(`/api/v1/leads/${leadId}/follow-up`, {
       method: 'POST',
@@ -455,7 +551,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ commentText }),
     }),
-  monitoringTeam: () => req<{ supervisor: User; members: TeamMember[] }>('/api/v1/team'),
+  monitoringTeam: (params?: { startDate?: string; endDate?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.startDate) q.set('startDate', params.startDate);
+    if (params?.endDate) q.set('endDate', params.endDate);
+    const qs = q.toString();
+    return req<MonitoringTeamResponse>(`/api/v1/team${qs ? `?${qs}` : ''}`);
+  },
   assignableRms: (excludeUserId?: string) => {
     const qs = excludeUserId ? `?excludeUserId=${encodeURIComponent(excludeUserId)}` : '';
     return req<AssignableRm[]>(`/api/v1/team/rms${qs}`);
@@ -477,15 +579,62 @@ export const api = {
     const qs = q.toString();
     return req<VisitMapApiItem[]>(`/api/v1/team/visits${qs ? `?${qs}` : ''}`);
   },
-  downloadReport: async (scope: 'my' | 'team') => {
-    const res = await request(`/api/v1/reports/export?scope=${scope}`);
+  reportPreview: (
+    scope: 'my' | 'team',
+    filters?: {
+      startDate?: string;
+      endDate?: string;
+      leadTypeId?: string;
+      leadsType?: string;
+      rmUserId?: string;
+      page?: number;
+      size?: number;
+    }
+  ) => {
+    const q = new URLSearchParams();
+    q.set('scope', scope);
+    if (filters?.startDate) q.set('startDate', filters.startDate);
+    if (filters?.endDate) q.set('endDate', filters.endDate);
+    if (filters?.leadTypeId) q.set('leadTypeId', filters.leadTypeId);
+    if (filters?.leadsType) q.set('leadsType', filters.leadsType);
+    if (scope === 'team' && filters?.rmUserId) q.set('rmUserId', filters.rmUserId);
+    if (filters?.page !== undefined) q.set('page', String(filters.page));
+    if (filters?.size !== undefined) q.set('size', String(filters.size));
+    return req<ReportPreviewResponse>(`/api/v1/reports/preview?${q.toString()}`);
+  },
+  downloadReport: async (
+    scope: 'my' | 'team',
+    filters?: {
+      startDate?: string;
+      endDate?: string;
+      leadTypeId?: string;
+      leadsType?: string;
+      rmUserId?: string;
+    }
+  ): Promise<{ downloaded: boolean; rowCount: number }> => {
+    const q = new URLSearchParams();
+    q.set('scope', scope);
+    if (filters?.startDate) q.set('startDate', filters.startDate);
+    if (filters?.endDate) q.set('endDate', filters.endDate);
+    if (filters?.leadTypeId) q.set('leadTypeId', filters.leadTypeId);
+    if (filters?.leadsType) q.set('leadsType', filters.leadsType);
+    if (scope === 'team' && filters?.rmUserId) q.set('rmUserId', filters.rmUserId);
+    const res = await request(`/api/v1/reports/export?${q.toString()}`);
+    const rowCountHeader = res.headers.get('X-Report-Row-Count');
+    const rowCount = rowCountHeader !== null ? Number(rowCountHeader) : -1;
+    if (rowCount === 0) {
+      return { downloaded: false, rowCount: 0 };
+    }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `MDirect-Leads-Report-${scope}.xlsx`;
+    const disp = res.headers.get('Content-Disposition') || '';
+    const match = disp.match(/filename=([^;]+)/i);
+    a.download = match ? match[1].replace(/^["']|["']$/g, '').trim() : `MDirect-Leads-Report-${scope}.xlsx`;
     a.click();
     URL.revokeObjectURL(url);
+    return { downloaded: true, rowCount };
   },
 };
 
