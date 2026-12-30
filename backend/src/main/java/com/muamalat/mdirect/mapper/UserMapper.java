@@ -1,5 +1,6 @@
 package com.muamalat.mdirect.mapper;
 
+import com.muamalat.mdirect.dto.response.common.WorkScheduleResponse;
 import com.muamalat.mdirect.dto.response.user.*;
 import com.muamalat.mdirect.model.user.UserProfile;
 import org.springframework.stereotype.Component;
@@ -32,8 +33,24 @@ public class UserMapper {
         a == null ? null : a.supervisorSalesAccount(),
         a == null ? null : a.supervisorName(),
         a == null ? null : a.supervisorPositionName(),
+        p.uplineChain().stream()
+            .map(
+                n ->
+                    new UplineNodeResponse(
+                        n.level(),
+                        n.userId(),
+                        n.salesAccount(),
+                        n.name(),
+                        n.positionName(),
+                        n.unitName(),
+                        n.region()))
+            .toList(),
         p.attendanceToday(),
         p.attendanceCheckedInAt(),
+        WorkScheduleResponse.of(
+            a == null ? null : a.workStartTime(),
+            a == null ? null : a.cutoffTime(),
+            a == null ? null : a.timezone()),
         p.targets().stream()
             .map(t -> new TargetResponse(t.targetId(), t.name(), t.targetValue(), t.description()))
             .toList(),

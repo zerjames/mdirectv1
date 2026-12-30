@@ -4,24 +4,25 @@ import {
   Search,
   MapPin,
   Shield,
-  ArrowLeft,
   ArrowRightLeft,
+  ArrowUpDown,
   Calendar,
-  Clock,
   AlertCircle,
   Image as ImageIcon,
   MessageSquare,
-  ArrowLeftRight,
-  Columns3,
-  LayoutList,
+  SlidersHorizontal,
   RotateCcw,
   CheckCircle2,
   XCircle,
   Ban,
   X,
   Crown,
+  Layers,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import { api, AssignableRm, Lead, MasterData, User, reportApiError, formatDateID, formatIDR } from '../api';
+import { BulkReassignModal } from '../components/BulkReassignModal';
 import {
   getLeadPriorityScore,
   getMasterPriorityTokens,
@@ -30,11 +31,14 @@ import {
   MyLeadsQuickFilter,
 } from '../utils/leadPriority';
 import { classifyClosedOutcome, isClosedBySystemLead } from '../utils/leadOutcome';
+import { getDateKeyInTimeZone, resolveWorkSchedule } from '../utils/checkInStorage';
+import { shiftDateKey } from '../utils/salesPerformance';
 
 type StageKey = 'Open' | 'Pending' | 'Closed';
 type ColumnOrderMode = 'open-first' | 'pending-first';
 type GroupByKey = 'none' | 'leadsType' | 'segment' | 'product';
-type MobileViewMode = 'tabs' | 'swipe';
+type DateFilterPreset = 'all' | 'today' | '7d' | '30d' | 'mtd' | 'custom';
+type LeadSortBy = 'priority' | 'date-desc' | 'date-asc' | 'due-asc';
 
 interface LeadEnrichment {
   photoCount: number;
@@ -51,6 +55,7 @@ interface MyLeadsPageProps {
   downlineNik?: string;
   initialQuickFilter?: MyLeadsQuickFilter;
   onQuickFilterChange?: (qf: MyLeadsQuickFilter) => void;
+  onSummaryChange?: (total: number, totalAmount: number) => void;
   onNewLead: () => void;
   onOpenLead: (leadId: string) => void;
   onBackToTeam?: () => void;
@@ -58,46 +63,21 @@ interface MyLeadsPageProps {
 }
 
 const RAW_COORD_REGEX = /\(?\s*-?\d{1,2}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}\s*\)?/g;
-const NAME_PREFIXES = new Set([
-  'DR',
-  'DR.',
-  'H',
-  'H.',
-  'HJ',
-  'HJ.',
-  'PT',
-  'PT.',
-  'CV',
-  'CV.',
-  'BPK',
-  'BPK.',
-  'IBU',
-  'UST',
-  'UST.',
-]);
 
-function toLocalDateKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function parseDateKey(raw?: string | null): string | null {
+function parseDateKey(raw?: string | null, timeZone: string = 'Asia/Jakarta'): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
   const d = new Date(trimmed);
   if (Number.isNaN(d.getTime())) return null;
-  return toLocalDateKey(d);
+  return getDateKeyInTimeZone(d, timeZone);
 }
 
-function getOverdueDays(dueDate?: string | null): number {
-  const key = parseDateKey(dueDate);
+function getOverdueDays(dueDate?: string | null, timeZone: string = 'Asia/Jakarta'): number {
+  const key = parseDateKey(dueDate, timeZone);
   if (!key) return 0;
   const due = new Date(`${key}T00:00:00`);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = new Date(`${getDateKeyInTimeZone(new Date(), timeZone)}T00:00:00`);
   const diff = Math.floor((today.getTime() - due.getTime()) / (1000 * 60 * 60 * 24));
   return diff > 0 ? diff : 0;
 }
@@ -150,20 +130,6 @@ function resolveBestVisitLocation(lead: Lead, meta?: LeadEnrichment): string | n
   return null;
 }
 
-function getInitials(name: string): string {
-  const trimmed = (name || '').trim();
-  if (!trimmed) return 'LD';
-  const parts = trimmed.split(/\s+/).filter(Boolean);
-  const meaningful = parts.filter((p) => !NAME_PREFIXES.has(p.toUpperCase()));
-  const source = meaningful.length > 0 ? meaningful : parts;
-  if (source.length === 1) {
-    return source[0].replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'LD';
-  }
-  const first = source[0].replace(/[^A-Za-z0-9]/g, '')[0] || '';
-  const second = source[1].replace(/[^A-Za-z0-9]/g, '')[0] || '';
-  return (first + second).toUpperCase() || 'LD';
-}
-
 function normalizeStage(status?: string | null): StageKey {
   const s = (status || '').trim().toLowerCase();
   if (s === 'closed') return 'Closed';
@@ -186,8 +152,14 @@ const STAGE_META: Record<
     label: string;
     subtitle: string;
     dotClass: string;
+    columnClass: string;
+    headerClass: string;
+    titleClass: string;
     counterClass: string;
-    initialBadgeClass: string;
+    amountClass: string;
+    cardClass: string;
+    groupHeaderClass: string;
+    groupBadgeClass: string;
     activeTabClass: string;
     inactiveTabClass: string;
     emptyText: string;
@@ -197,8 +169,14 @@ const STAGE_META: Record<
     label: 'Open',
     subtitle: 'Prospek baru & belum follow up',
     dotClass: 'bg-[#5B2C91]',
-    counterClass: 'bg-[#FAF8FD] border-[#DDD6FE] text-[#5B2C91]',
-    initialBadgeClass: 'bg-[#FAF8FD] border-[#DDD6FE] text-[#5B2C91]',
+    columnClass: 'bg-[#FAF8FD] border-[#DDD6FE]',
+    headerClass: 'bg-[#F4EFFB] border-b border-[#DDD6FE]',
+    titleClass: 'text-[#3B1A66]',
+    counterClass: 'bg-white border border-[#DDD6FE] text-[#5B2C91]',
+    amountClass: 'text-[#5B2C91]',
+    cardClass: 'border-[#DDD6FE] border-l-[3px] border-l-[#5B2C91] hover:border-[#5B2C91]/70',
+    groupHeaderClass: 'bg-[#F3ECFC] border-[#DDD6FE] text-[#4C1D95]',
+    groupBadgeClass: 'bg-white border border-[#DDD6FE] text-[#5B2C91]',
     activeTabClass: 'bg-[#5B2C91] border-[#5B2C91] text-white',
     inactiveTabClass: 'bg-[#FAF8FD] border-[#DDD6FE] text-[#5B2C91] hover:bg-[#EDE9FE]',
     emptyText: 'Belum ada lead pada tahap Open.',
@@ -207,20 +185,32 @@ const STAGE_META: Record<
     label: 'Pending',
     subtitle: 'Dalam proses tindak lanjut',
     dotClass: 'bg-[#C59B48]',
-    counterClass: 'bg-[#FDF9F0] border-[#EAD7A7] text-[#9A6B1E]',
-    initialBadgeClass: 'bg-[#FDF9F0] border-[#EAD7A7] text-[#9A6B1E]',
-    activeTabClass: 'bg-[#5B2C91] border-[#5B2C91] text-white',
-    inactiveTabClass: 'bg-[#FAF8FD] border-[#DDD6FE] text-[#5B2C91] hover:bg-[#EDE9FE]',
+    columnClass: 'bg-[#FFFDF5] border-[#F3D58D]',
+    headerClass: 'bg-[#FEF7E0] border-b border-[#F3D58D]',
+    titleClass: 'text-[#7C5310]',
+    counterClass: 'bg-white border border-[#F3D58D] text-[#9A6B1E]',
+    amountClass: 'text-[#9A6B1E]',
+    cardClass: 'border-[#F3D58D] border-l-[3px] border-l-[#C59B48] hover:border-[#C59B48]',
+    groupHeaderClass: 'bg-[#FDF4D7] border-[#F3D58D] text-[#7C5310]',
+    groupBadgeClass: 'bg-white border border-[#F3D58D] text-[#9A6B1E]',
+    activeTabClass: 'bg-[#C59B48] border-[#C59B48] text-white',
+    inactiveTabClass: 'bg-[#FFFDF5] border-[#F3D58D] text-[#9A6B1E] hover:bg-[#FEF3C7]',
     emptyText: 'Belum ada lead pada tahap Pending.',
   },
   Closed: {
     label: 'Closed',
     subtitle: 'Dikelompokkan berdasarkan tanggal',
-    dotClass: 'bg-emerald-600',
-    counterClass: 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]',
-    initialBadgeClass: 'bg-[#F3F4F6] border-[#E5E7EB] text-[#4B5563]',
-    activeTabClass: 'bg-[#5B2C91] border-[#5B2C91] text-white',
-    inactiveTabClass: 'bg-[#FAF8FD] border-[#DDD6FE] text-[#5B2C91] hover:bg-[#EDE9FE]',
+    dotClass: 'bg-[#059669]',
+    columnClass: 'bg-[#F0FDF4] border-[#BBF7D0]',
+    headerClass: 'bg-[#E3FAEC] border-b border-[#BBF7D0]',
+    titleClass: 'text-[#065F46]',
+    counterClass: 'bg-white border border-[#BBF7D0] text-[#059669]',
+    amountClass: 'text-[#059669]',
+    cardClass: 'border-[#BBF7D0] border-l-[3px] border-l-[#059669] hover:border-[#059669]/70',
+    groupHeaderClass: 'bg-[#DCFCE7] border-[#BBF7D0] text-[#065F46]',
+    groupBadgeClass: 'bg-white border border-[#BBF7D0] text-[#059669]',
+    activeTabClass: 'bg-[#059669] border-[#059669] text-white',
+    inactiveTabClass: 'bg-[#F0FDF4] border-[#BBF7D0] text-[#059669] hover:bg-[#DCFCE7]',
     emptyText: 'Belum ada lead yang ditutup.',
   },
 };
@@ -231,9 +221,10 @@ export function MyLeadsPage({
   downlineNik,
   initialQuickFilter = 'all',
   onQuickFilterChange,
+  onSummaryChange,
   onNewLead,
   onOpenLead,
-  onBackToTeam,
+  onBackToTeam: _onBackToTeam,
   onStaffLoaded,
 }: MyLeadsPageProps) {
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -247,26 +238,51 @@ export function MyLeadsPage({
   const [reassignSubmitting, setReassignSubmitting] = useState(false);
   const [reassignError, setReassignError] = useState('');
   const [reassignNotice, setReassignNotice] = useState('');
+  const [bulkReassignOpen, setBulkReassignOpen] = useState(false);
   const [quickFilter, setQuickFilter] = useState<MyLeadsQuickFilter>(initialQuickFilter);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [sourceFilter, setSourceFilter] = useState<string>('ALL');
   const [groupBy, setGroupBy] = useState<GroupByKey>('none');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [datePreset, setDatePreset] = useState<DateFilterPreset>('all');
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
+  const [sortBy, setSortBy] = useState<LeadSortBy>('priority');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [columnOrder, setColumnOrder] = useState<ColumnOrderMode>('open-first');
+  const [filterPanelOpen, setFilterPanelOpen] = useState<boolean>(false);
   const [mobileStage, setMobileStage] = useState<StageKey>('Open');
-  const [mobileView, setMobileView] = useState<MobileViewMode>('tabs');
   const [loading, setLoading] = useState<boolean>(true);
   const [metaByLeadId, setMetaByLeadId] = useState<Record<string, LeadEnrichment>>({});
   const [knownSources, setKnownSources] = useState<string[]>([]);
 
-  const swipeContainerRef = useRef<HTMLDivElement | null>(null);
+  const filterMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
-  const yesterdayKey = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return toLocalDateKey(d);
-  }, []);
+  useEffect(() => {
+    if (!filterPanelOpen) return;
+    function handleOutside(e: MouseEvent) {
+      if (window.innerWidth < 1024) return;
+      if (filterMenuRef.current && !filterMenuRef.current.contains(e.target as Node)) {
+        setFilterPanelOpen(false);
+      }
+    }
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === 'Escape') setFilterPanelOpen(false);
+    }
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [filterPanelOpen]);
+
+  const branchTimeZone = useMemo(
+    () => resolveWorkSchedule(user, master).timezone,
+    [user, master]
+  );
+  const todayKey = useMemo(() => getDateKeyInTimeZone(new Date(), branchTimeZone), [branchTimeZone]);
+  const yesterdayKey = useMemo(() => shiftDateKey(todayKey, -1), [todayKey]);
 
   const orderedStages: StageKey[] = useMemo(
     () => (columnOrder === 'open-first' ? ['Open', 'Pending', 'Closed'] : ['Pending', 'Open', 'Closed']),
@@ -314,6 +330,10 @@ export function MyLeadsPage({
   useEffect(() => {
     setStatusFilter('ALL');
     setSourceFilter('ALL');
+    setDatePreset('all');
+    setStartDate('');
+    setEndDate('');
+    setSortBy('priority');
     setSearchQuery('');
     setMetaByLeadId({});
     setReassignNotice('');
@@ -329,6 +349,21 @@ export function MyLeadsPage({
       staff &&
       staff.role === 'RM' &&
       (!user || user.canMonitorTeam || user.role === 'SPV' || user.role === 'HQ')
+  );
+
+  const isStaffOnLeave = useMemo(() => {
+    if (!staff) return false;
+    const att = (staff.attendanceToday || '').trim().toLowerCase();
+    return att === 'cuti' || att === 'leave';
+  }, [staff]);
+
+  const activeOpenPendingCount = useMemo(
+    () =>
+      leads.filter((l) => {
+        const s = normalizeStage(l.status);
+        return s === 'Open' || s === 'Pending';
+      }).length,
+    [leads]
   );
 
   useEffect(() => {
@@ -423,29 +458,133 @@ export function MyLeadsPage({
 
   const masterPriorityTokens = useMemo(() => getMasterPriorityTokens(master), [master]);
 
-  // Quick filter counts (computed before quickFilter so RM always sees full queue counts)
+  function handleSelectDatePreset(preset: DateFilterPreset) {
+    setDatePreset(preset);
+    if (preset === 'all') {
+      setStartDate('');
+      setEndDate('');
+      return;
+    }
+    if (preset === 'custom') {
+      if (!startDate) setStartDate(shiftDateKey(todayKey, -6));
+      if (!endDate) setEndDate(todayKey);
+      return;
+    }
+    setEndDate(todayKey);
+    if (preset === 'today') {
+      setStartDate(todayKey);
+    } else if (preset === '7d') {
+      setStartDate(shiftDateKey(todayKey, -6));
+    } else if (preset === '30d') {
+      setStartDate(shiftDateKey(todayKey, -29));
+    } else {
+      setStartDate(`${todayKey.slice(0, 7)}-01`);
+    }
+  }
+
+  function handleChangeStartDate(nextStart: string) {
+    if (!nextStart) {
+      if (!endDate) {
+        setDatePreset('all');
+        setStartDate('');
+      } else {
+        setDatePreset('custom');
+        setStartDate('');
+      }
+      return;
+    }
+    setDatePreset('custom');
+    if (endDate && nextStart > endDate) {
+      setStartDate(endDate);
+      setEndDate(nextStart);
+    } else {
+      setStartDate(nextStart);
+    }
+  }
+
+  function handleChangeEndDate(nextEnd: string) {
+    if (!nextEnd) {
+      if (!startDate) {
+        setDatePreset('all');
+        setEndDate('');
+      } else {
+        setDatePreset('custom');
+        setEndDate('');
+      }
+      return;
+    }
+    setDatePreset('custom');
+    if (startDate && nextEnd < startDate) {
+      setEndDate(startDate);
+      setStartDate(nextEnd);
+    } else {
+      setEndDate(nextEnd);
+    }
+  }
+
+  const isPastArchiveDateFilter =
+    datePreset === '7d' || datePreset === '30d' || datePreset === 'mtd' || datePreset === 'custom';
+
+  // Date-range filtered leads across ALL Kanban stages (Open, Pending, Closed) & Monitoring mode.
+  // Default view (Semua tanggal / Hari ini): Closed leads (including Closed By System) ONLY appear
+  // on the day they were closed (WIB) so the board stays clean every morning; past Closed leads remain
+  // accessible when the user explicitly selects a past date range (7 Hari, 30 Hari, Bulan Ini, Custom).
+  const dateFilteredLeads = useMemo(() => {
+    const inRange = (dateKey: string | null) => {
+      if (!dateKey) return false;
+      if (startDate && dateKey < startDate) return false;
+      if (endDate && dateKey > endDate) return false;
+      return true;
+    };
+    return leads.filter((l) => {
+      const meta = metaByLeadId[l.leadId];
+      const isClosedStatus = normalizeStage(l.status) === 'Closed';
+      const createdKey = parseDateKey(l.createdAt, branchTimeZone);
+      const dueKey = parseDateKey(l.dueDate, branchTimeZone);
+      const closedKey =
+        parseDateKey(meta?.closedAt || l.closedAt, branchTimeZone) ||
+        (l.actionedToday ? todayKey : null) ||
+        dueKey ||
+        createdKey;
+
+      if (isClosedStatus) {
+        if (!isPastArchiveDateFilter) {
+          return closedKey === todayKey;
+        }
+        return inRange(closedKey);
+      }
+
+      if (!startDate && !endDate) return true;
+      return inRange(createdKey) || inRange(dueKey);
+    });
+  }, [leads, isPastArchiveDateFilter, startDate, endDate, metaByLeadId, todayKey, branchTimeZone]);
+
+  // Quick filter counts (computed after Date Filter so counts always match visible period)
+  // Overdue & Closed By System leads are excluded from active "Perlu Follow Up" queue.
   const quickFilterCounts = useMemo(() => {
     let followUp = 0;
     let overdue = 0;
     let priority = 0;
-    for (const l of leads) {
+    for (const l of dateFilteredLeads) {
       const closed = normalizeStage(l.status) === 'Closed';
-      if (!closed && !l.actionedToday) followUp += 1;
-      if (isLeadOverdue(l, todayKey)) overdue += 1;
+      const overdueLead = isLeadOverdue(l, todayKey);
+      if (!closed && !overdueLead && !l.actionedToday) followUp += 1;
+      if (overdueLead) overdue += 1;
       if (isPriorityCustomer(l, masterPriorityTokens)) priority += 1;
     }
-    return { all: leads.length, followUp, overdue, priority };
-  }, [leads, todayKey, masterPriorityTokens]);
+    return { all: dateFilteredLeads.length, followUp, overdue, priority };
+  }, [dateFilteredLeads, todayKey, masterPriorityTokens]);
 
-  // Client-side filtering (Quick Filter + Search + Source)
+  // Client-side filtering (Date Range + Quick Filter + Search + Source)
   const filteredLeads = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return leads.filter((l) => {
+    return dateFilteredLeads.filter((l) => {
       const closed = normalizeStage(l.status) === 'Closed';
-      if (quickFilter === 'follow-up' && (closed || l.actionedToday)) {
+      const overdueLead = isLeadOverdue(l, todayKey);
+      if (quickFilter === 'follow-up' && (closed || overdueLead || l.actionedToday)) {
         return false;
       }
-      if (quickFilter === 'overdue' && !isLeadOverdue(l, todayKey)) {
+      if (quickFilter === 'overdue' && !overdueLead) {
         return false;
       }
       if (quickFilter === 'priority' && !isPriorityCustomer(l, masterPriorityTokens)) {
@@ -471,9 +610,9 @@ export function MyLeadsPage({
       }
       return true;
     });
-  }, [leads, quickFilter, sourceFilter, searchQuery, metaByLeadId, todayKey, masterPriorityTokens]);
+  }, [dateFilteredLeads, quickFilter, sourceFilter, searchQuery, metaByLeadId, todayKey, masterPriorityTokens]);
 
-  // Partition into Kanban columns
+  // Partition into Kanban columns & apply real-time Sort By
   const columns = useMemo<Record<StageKey, Lead[]>>(() => {
     const buckets: Record<StageKey, Lead[]> = {
       Open: [],
@@ -481,11 +620,45 @@ export function MyLeadsPage({
       Closed: [],
     };
     for (const l of filteredLeads) {
-      buckets[normalizeStage(l.status)].push(l);
+      const stage: StageKey = isLeadOverdue(l, todayKey) ? 'Closed' : normalizeStage(l.status);
+      buckets[stage].push(l);
     }
 
-    // Sort Open & Pending: Muamalat Prioritas + Overdue at top, then Overdue, then Prioritas + Pending Today, etc.
-    const sortActive = (a: Lead, b: Lead) => {
+    const getTimestamp = (lead: Lead, isClosedStage: boolean) => {
+      const meta = metaByLeadId[lead.leadId];
+      const raw = isClosedStage
+        ? meta?.closedAt || lead.closedAt || lead.createdAt || lead.dueDate
+        : lead.createdAt || lead.dueDate;
+      if (!raw) return 0;
+      const ms = new Date(raw).getTime();
+      return Number.isNaN(ms) ? 0 : ms;
+    };
+
+    const makeComparator = (isClosedStage: boolean) => (a: Lead, b: Lead) => {
+      if (sortBy === 'date-desc') {
+        const diff = getTimestamp(b, isClosedStage) - getTimestamp(a, isClosedStage);
+        if (diff !== 0) return diff;
+        return a.clientName.localeCompare(b.clientName, 'id');
+      }
+      if (sortBy === 'date-asc') {
+        const diff = getTimestamp(a, isClosedStage) - getTimestamp(b, isClosedStage);
+        if (diff !== 0) return diff;
+        return a.clientName.localeCompare(b.clientName, 'id');
+      }
+      if (sortBy === 'due-asc') {
+        const da = parseDateKey(a.dueDate, branchTimeZone) || '9999-12-31';
+        const db = parseDateKey(b.dueDate, branchTimeZone) || '9999-12-31';
+        if (da !== db) return da.localeCompare(db);
+        const aScore = getLeadPriorityScore(a, todayKey, masterPriorityTokens);
+        const bScore = getLeadPriorityScore(b, todayKey, masterPriorityTokens);
+        if (aScore !== bScore) return aScore - bScore;
+        return Number(b.amount || 0) - Number(a.amount || 0);
+      }
+      // Default: 'priority' (Muamalat Prioritas & Tenggat)
+      if (isClosedStage) {
+        const diff = getTimestamp(b, true) - getTimestamp(a, true);
+        if (diff !== 0) return diff;
+      }
       const aScore = getLeadPriorityScore(a, todayKey, masterPriorityTokens);
       const bScore = getLeadPriorityScore(b, todayKey, masterPriorityTokens);
       if (aScore !== bScore) return aScore - bScore;
@@ -495,36 +668,37 @@ export function MyLeadsPage({
       return Number(b.amount || 0) - Number(a.amount || 0);
     };
 
-    buckets.Open.sort(sortActive);
-    buckets.Pending.sort(sortActive);
+    buckets.Open.sort(makeComparator(false));
+    buckets.Pending.sort(makeComparator(false));
+    buckets.Closed.sort(makeComparator(true));
     return buckets;
-  }, [filteredLeads, todayKey, masterPriorityTokens]);
+  }, [filteredLeads, todayKey, masterPriorityTokens, sortBy, metaByLeadId]);
 
-  // Group Closed column by date (Hari Ini, Kemarin, earlier dates newest-first)
+  // Group Closed column by date (respecting Sort By direction for date groups)
   const closedDateGroups = useMemo(() => {
     const map = new Map<string, Lead[]>();
     for (const l of columns.Closed) {
       const meta = metaByLeadId[l.leadId];
       const dateKey =
-        parseDateKey(meta?.closedAt) ||
+        parseDateKey(meta?.closedAt || l.closedAt, branchTimeZone) ||
         (l.actionedToday ? todayKey : null) ||
-        parseDateKey(l.dueDate) ||
-        parseDateKey(l.createdAt) ||
+        parseDateKey(l.dueDate, branchTimeZone) ||
+        parseDateKey(l.createdAt, branchTimeZone) ||
         '0000-00-00';
       const list = map.get(dateKey) || [];
       list.push(l);
       map.set(dateKey, list);
     }
     return Array.from(map.entries())
-      .sort(([a], [b]) => b.localeCompare(a))
+      .sort(([a], [b]) => (sortBy === 'date-asc' ? a.localeCompare(b) : b.localeCompare(a)))
       .map(([dateKey, items]) => ({
         dateKey,
         label: formatClosedGroupLabel(dateKey, todayKey, yesterdayKey),
         items,
       }));
-  }, [columns.Closed, metaByLeadId, todayKey, yesterdayKey]);
+  }, [columns.Closed, metaByLeadId, todayKey, yesterdayKey, sortBy]);
 
-  // Summary counts for toolbar
+  // Summary counts for toolbar & mobile dynamic header subtitle
   const summaryStats = useMemo(() => {
     let overdueCount = 0;
     let totalAmount = 0;
@@ -534,6 +708,10 @@ export function MyLeadsPage({
     }
     return { total: filteredLeads.length, overdueCount, totalAmount };
   }, [filteredLeads, todayKey]);
+
+  useEffect(() => {
+    onSummaryChange?.(summaryStats.total, summaryStats.totalAmount);
+  }, [summaryStats.total, summaryStats.totalAmount, onSummaryChange]);
 
   // On Mobile, when Overdue quick filter is active and current tab is empty, auto-switch to the stage that has Overdue leads (including Closed By System)
   useEffect(() => {
@@ -545,11 +723,22 @@ export function MyLeadsPage({
     }
   }, [quickFilter, columns, mobileStage, orderedStages]);
 
+  const advancedFilterCount = useMemo(() => {
+    let n = 0;
+    if (sortBy !== 'priority') n += 1;
+    if (statusFilter !== 'ALL') n += 1;
+    if (sourceFilter !== 'ALL') n += 1;
+    if (groupBy !== 'none') n += 1;
+    if (columnOrder !== 'open-first') n += 1;
+    return n;
+  }, [sortBy, statusFilter, sourceFilter, groupBy, columnOrder]);
+
   const hasActiveFilters =
     quickFilter !== 'all' ||
-    statusFilter !== 'ALL' ||
-    sourceFilter !== 'ALL' ||
-    groupBy !== 'none' ||
+    advancedFilterCount > 0 ||
+    datePreset !== 'all' ||
+    Boolean(startDate) ||
+    Boolean(endDate) ||
     searchQuery.trim().length > 0;
 
   function handleSelectQuickFilter(next: MyLeadsQuickFilter) {
@@ -560,52 +749,32 @@ export function MyLeadsPage({
     }
   }
 
+  useEffect(() => {
+    setCollapsedGroups({});
+  }, [groupBy, mode, downlineNik]);
+
+  function toggleGroupCollapse(groupKey: string) {
+    setCollapsedGroups((prev) => ({
+      ...prev,
+      [groupKey]: !prev[groupKey],
+    }));
+  }
+
   function handleResetFilters() {
     setQuickFilter('all');
     onQuickFilterChange?.('all');
     setStatusFilter('ALL');
     setSourceFilter('ALL');
     setGroupBy('none');
+    setCollapsedGroups({});
+    setColumnOrder('open-first');
+    setDatePreset('all');
+    setStartDate('');
+    setEndDate('');
+    setSortBy('priority');
     setSearchQuery('');
+    setFilterPanelOpen(false);
     load('ALL');
-  }
-
-  function handleToggleOrder() {
-    const next: ColumnOrderMode = columnOrder === 'open-first' ? 'pending-first' : 'open-first';
-    setColumnOrder(next);
-    if (mobileStage !== 'Closed') {
-      setMobileStage(next === 'open-first' ? 'Open' : 'Pending');
-    }
-  }
-
-  function scrollToSwipeStage(stage: StageKey) {
-    setMobileStage(stage);
-    const el = swipeContainerRef.current;
-    if (!el) return;
-    const idx = orderedStages.indexOf(stage);
-    const colEl = el.children[idx] as HTMLElement | undefined;
-    if (colEl) {
-      colEl.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
-    }
-  }
-
-  function handleSwipeScroll() {
-    const el = swipeContainerRef.current;
-    if (!el || el.children.length === 0) return;
-    let closestIdx = 0;
-    let closestDist = Infinity;
-    for (let i = 0; i < el.children.length; i++) {
-      const child = el.children[i] as HTMLElement;
-      const dist = Math.abs(child.offsetLeft - el.scrollLeft);
-      if (dist < closestDist) {
-        closestDist = dist;
-        closestIdx = i;
-      }
-    }
-    const nextStage = orderedStages[closestIdx];
-    if (nextStage && nextStage !== mobileStage) {
-      setMobileStage(nextStage);
-    }
   }
 
   function renderLeadCard(lead: Lead, stage: StageKey) {
@@ -614,173 +783,165 @@ export function MyLeadsPage({
     const isSystemClosed = isClosed && isClosedBySystemLead(lead, meta?.closedResult);
     const isOverdue = isLeadOverdue(lead, todayKey);
     const isPriority = isPriorityCustomer(lead, masterPriorityTokens);
-    const overdueDays = !isClosed && isOverdue ? getOverdueDays(lead.dueDate) : 0;
+    const overdueDays = !isClosed && isOverdue ? getOverdueDays(lead.dueDate, branchTimeZone) : 0;
     const cleanLocation = resolveBestVisitLocation(lead, meta);
-    const initials = getInitials(lead.clientName);
     const photoCount = meta?.photoCount ?? 0;
     const commentCount = meta?.commentCount ?? 0;
-    const stageMeta = STAGE_META[stage];
     const closedOutcome = isClosed ? classifyClosedOutcome(lead, meta?.closedResult) : null;
+    const displayDate = isClosed
+      ? meta?.closedAt || lead.closedAt || lead.dueDate || lead.createdAt
+      : lead.dueDate || lead.createdAt;
+
+    let statusBadgeEl: React.ReactNode;
+    if (isSystemClosed) {
+      statusBadgeEl = (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[10.5px] font-semibold text-[#DC2626] shrink-0 whitespace-nowrap">
+          <AlertCircle className="w-3 h-3 shrink-0" />
+          <span>Closed By System</span>
+        </span>
+      );
+    } else if (isOverdue) {
+      statusBadgeEl = (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[10.5px] font-semibold text-[#DC2626] shrink-0 whitespace-nowrap tabular-nums">
+          <span>{overdueDays > 0 ? `Overdue ${overdueDays} hr` : 'Overdue'}</span>
+        </span>
+      );
+    } else if (isClosed && closedOutcome) {
+      if (closedOutcome.type === 'won') {
+        statusBadgeEl = (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[10.5px] font-semibold text-[#047857] shrink-0 whitespace-nowrap">
+            <CheckCircle2 className="w-3 h-3 shrink-0" />
+            <span>{closedOutcome.label}</span>
+          </span>
+        );
+      } else if (closedOutcome.type === 'lost') {
+        statusBadgeEl = (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[10.5px] font-semibold text-[#B91C1C] shrink-0 whitespace-nowrap">
+            <XCircle className="w-3 h-3 shrink-0" />
+            <span>{closedOutcome.label}</span>
+          </span>
+        );
+      } else {
+        statusBadgeEl = (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F3F4F6] border border-[#E5E7EB] text-[10.5px] font-semibold text-[#4B5563] shrink-0 whitespace-nowrap">
+            <Ban className="w-3 h-3 shrink-0" />
+            <span>{closedOutcome.label}</span>
+          </span>
+        );
+      }
+    } else if (lead.actionedToday) {
+      statusBadgeEl = (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[10.5px] font-semibold text-[#047857] shrink-0 whitespace-nowrap">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
+          <span>Actioned</span>
+        </span>
+      );
+    } else {
+      statusBadgeEl = (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FDF9F0] border border-[#EAD7A7] text-[10.5px] font-semibold text-[#9A6B1E] shrink-0 whitespace-nowrap">
+          <span>Belum Action</span>
+        </span>
+      );
+    }
 
     return (
       <div
         key={lead.leadId}
-        role="button"
-        tabIndex={0}
-        onClick={() => onOpenLead(lead.leadId)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onOpenLead(lead.leadId);
-          }
-        }}
-        className={`group w-full text-left bg-white border rounded-[10px] p-3.5 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#5B2C91]/25 ${
+        className={`group w-full text-left bg-white border rounded-[10px] p-3.5 transition-all shadow-[0_1px_2px_rgba(17,24,39,0.03)] ${
           isOverdue || isSystemClosed
-            ? 'border-[#FECACA] hover:border-[#5B2C91]/50 hover:shadow-sm'
-            : 'border-[#E5E7EB] hover:border-[#5B2C91]/50 hover:shadow-sm'
+            ? 'border-[#FECACA] border-l-[3px] border-l-[#DC2626] hover:border-[#DC2626]/70'
+            : `${STAGE_META[stage].cardClass} hover:shadow-[0_2px_6px_rgba(17,24,39,0.06)]`
         }`}
       >
-        {/* Row 1: Client Name + Initial Badge */}
-        <div className="flex items-start justify-between gap-2.5">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => onOpenLead(lead.leadId)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onOpenLead(lead.leadId);
+            }
+          }}
+          className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B2C91]/25 rounded-md"
+        >
+        {/* Row 1: Client Name bold + Status badge on right */}
+        <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <div className="text-[13.5px] font-bold text-[#111827] group-hover:text-[#5B2C91] transition-colors leading-snug break-words">
+            <div className="text-[13.5px] font-semibold text-[#111827] group-hover:text-[#5B2C91] transition-colors leading-snug break-words">
               {lead.clientName}
             </div>
-            <div className="text-[11px] text-[#6B7280] mt-0.5 truncate tabular-nums">
-              Ref {lead.referenceNo} · {lead.source}
-            </div>
+            {isPriority && (
+              <div className="mt-1">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#FEF9EC] border border-[#E5C97B] text-[10px] font-semibold text-[#8A5A12]">
+                  <Crown className="w-2.5 h-2.5 text-[#C59B48] shrink-0" />
+                  <span>Muamalat Prioritas</span>
+                </span>
+              </div>
+            )}
           </div>
-          <div
-            aria-hidden="true"
-            className={`w-7 h-7 rounded-lg border flex items-center justify-center text-[11px] font-bold shrink-0 ${stageMeta.initialBadgeClass}`}
-          >
-            {initials}
-          </div>
+          {statusBadgeEl}
         </div>
 
-        {/* Row 2: Muamalat Prioritas Gold Badge + Type, Schedule & Overdue/Status Soft Corporate Tint */}
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          {isPriority && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF9EC] border border-[#C59B48] text-[10.5px] font-semibold text-[#8A5A12]">
-              <Crown className="w-3 h-3 text-[#C59B48] shrink-0" />
-              <span>Muamalat Prioritas</span>
-            </span>
-          )}
-          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#F9FAFB] border border-[#E5E7EB] text-[10.5px] font-medium text-[#374151]">
-            {lead.leadsType}
-          </span>
+        {/* Row 2: Segment · Product + clean visit location if available */}
+        <div className="mt-2 space-y-1.5 min-w-0">
+          <div className="text-[12px] text-[#4B5563] truncate">
+            {lead.segment ? (
+              <>
+                <span className="text-[#6B7280]">{lead.segment}</span>
+                <span className="mx-1.5 text-[#D1D5DB]">·</span>
+              </>
+            ) : null}
+            <span className="font-medium text-[#5B2C91]">{lead.product}</span>
+          </div>
 
-          {isSystemClosed ? (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FEF2F2] border border-[#FECACA] text-[10.5px] font-semibold text-[#B91C1C]">
-              <AlertCircle className="w-3 h-3 shrink-0" />
-              <span>Overdue · Closed By System</span>
-            </span>
-          ) : isOverdue ? (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FEF2F2] border border-[#FECACA] text-[10.5px] font-semibold text-[#B91C1C] tabular-nums">
-              <AlertCircle className="w-3 h-3 shrink-0" />
-              <span>{overdueDays > 0 ? `Overdue ${overdueDays} hr` : 'Overdue'}</span>
-            </span>
-          ) : isClosed && closedOutcome ? (
-            closedOutcome.type === 'won' ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#ECFDF5] border border-[#A7F3D0] text-[10.5px] font-semibold text-[#047857]">
-                <CheckCircle2 className="w-3 h-3 shrink-0" />
-                <span>{closedOutcome.label}</span>
-              </span>
-            ) : closedOutcome.type === 'lost' ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FEF2F2] border border-[#FECACA] text-[10.5px] font-semibold text-[#B91C1C]">
-                <XCircle className="w-3 h-3 shrink-0" />
-                <span>{closedOutcome.label}</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F3F4F6] border border-[#D1D5DB] text-[10.5px] font-semibold text-[#4B5563]">
-                <Ban className="w-3 h-3 shrink-0" />
-                <span>{closedOutcome.label}</span>
-              </span>
-            )
-          ) : lead.actionedToday ? (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#ECFDF5] border border-[#A7F3D0] text-[10.5px] font-semibold text-[#047857]">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <span>Actioned</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FDF9F0] border border-[#EAD7A7] text-[10.5px] font-semibold text-[#9A6B1E]">
-              <Clock className="w-3 h-3 shrink-0" />
-              <span>Belum Action</span>
-            </span>
-          )}
-
-          {lead.dueDate && (
-            <span
-              className={`inline-flex items-center gap-1 text-[10.5px] tabular-nums ${
-                isOverdue ? 'text-[#B91C1C] font-semibold' : 'text-[#6B7280] font-medium'
-              }`}
+          {cleanLocation && (
+            <div
+              title={cleanLocation}
+              className="flex items-start gap-1.5 text-[11.5px] leading-snug text-[#4B5563] min-w-0"
             >
-              <Calendar className="w-3 h-3 shrink-0" />
-              <span>{formatDateID(lead.dueDate)}</span>
-            </span>
+              <MapPin className="w-3.5 h-3.5 text-[#5B2C91] shrink-0 mt-0.5" />
+              <span className="line-clamp-2 break-words">{cleanLocation}</span>
+            </div>
           )}
         </div>
 
-        {/* Row 3: Product Pill (#FAF8FD border #DDD6FE text #5B2C91) + Segment */}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 min-w-0">
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#FAF8FD] border border-[#DDD6FE] text-[10.5px] font-semibold text-[#5B2C91]">
-            {lead.product}
-          </span>
-          {lead.segment && (
-            <span className="text-[10.5px] text-[#6B7280] truncate max-w-full">{lead.segment}</span>
-          )}
-        </div>
-
-        {/* Row 3b: Concise Closing Result Detail on Closed Cards */}
-        {isClosed && closedOutcome && closedOutcome.resultDetail && (
-          <div className="mt-1.5 text-[11px] text-[#6B7280] truncate" title={closedOutcome.resultDetail}>
-            Hasil: <span className="font-medium text-[#374151]">{closedOutcome.resultDetail}</span>
-          </div>
-        )}
-
-        {/* Row 4: Clean Visit Location (only if available, zero raw coordinates, multi-line readable) */}
-        {cleanLocation && (
-          <div
-            title={cleanLocation}
-            className="mt-2.5 flex items-start gap-1.5 text-[11.5px] leading-snug text-[#374151] bg-[#FAF8FD] border border-[#EDE9FE] rounded-lg px-2.5 py-1.5 min-w-0"
-          >
-            <MapPin className="w-3.5 h-3.5 text-[#5B2C91] shrink-0 mt-0.5" />
-            <span className="line-clamp-2 break-words font-medium">{cleanLocation}</span>
-          </div>
-        )}
-
-        {/* Row 5: Footer — Photo / Comment Icons (when present) + Nominal */}
-        <div className="mt-3 pt-2.5 border-t border-[#F3F4F6] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {photoCount > 0 && (
+        {/* Row 3: Date + Reference No / Meta icons | Nominal */}
+        <div className="mt-3 pt-2.5 border-t border-[#F3F4F6] flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
+          <div className="flex items-center gap-2 text-[#6B7280] min-w-0 truncate">
+            {displayDate && (
               <span
-                title={`${photoCount} foto bukti visit`}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4B5563] tabular-nums"
+                className={`inline-flex items-center gap-1 shrink-0 ${
+                  isOverdue ? 'text-[#DC2626] font-semibold' : ''
+                }`}
               >
-                <ImageIcon className="w-3.5 h-3.5 text-[#5B2C91] shrink-0" />
+                <Calendar className="w-3 h-3 shrink-0" />
+                <span>{formatDateID(displayDate)}</span>
+              </span>
+            )}
+            <span className="text-[#D1D5DB]">·</span>
+            <span className="truncate">{lead.referenceNo}</span>
+            {photoCount > 0 && (
+              <span title={`${photoCount} foto`} className="inline-flex items-center gap-0.5 text-[#5B2C91] shrink-0">
+                <ImageIcon className="w-3 h-3" />
                 <span>{photoCount}</span>
               </span>
             )}
             {commentCount > 0 && (
-              <span
-                title={`${commentCount} komentar`}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4B5563] tabular-nums"
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-[#C59B48] shrink-0" />
+              <span title={`${commentCount} komentar`} className="inline-flex items-center gap-0.5 text-[#9A6B1E] shrink-0">
+                <MessageSquare className="w-3 h-3" />
                 <span>{commentCount}</span>
               </span>
             )}
-            {photoCount === 0 && commentCount === 0 && (
-              <span className="text-[11px] text-[#9CA3AF] truncate">{lead.customerCategory}</span>
-            )}
           </div>
 
-          <span className="text-[13px] font-bold text-[#111827] whitespace-nowrap tabular-nums shrink-0">
+          <span className="text-[13px] font-bold text-[#111827] whitespace-nowrap shrink-0">
             {formatIDR(lead.amount)}
           </span>
         </div>
+        </div>
 
-        {/* Supervisor Quick Action: Pindahkan Lead ke RM Lain (RM NEVER sees this) */}
+        {/* Supervisor Quick Action: Oper Lead (RM NEVER sees this) */}
         {canQuickReassign && (
           <div className="mt-2.5 pt-2.5 border-t border-[#F3F4F6] flex justify-end">
             <button
@@ -789,7 +950,7 @@ export function MyLeadsPage({
                 e.stopPropagation();
                 openReassignModal(lead);
               }}
-              className="w-full sm:w-auto min-h-[38px] lg:min-h-0 lg:h-[32px] px-3 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full sm:w-auto min-h-[44px] lg:min-h-0 lg:h-[32px] px-3 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[12.5px] lg:text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
               <span>Pindahkan Lead</span>
@@ -800,48 +961,44 @@ export function MyLeadsPage({
     );
   }
 
-  function renderColumnBody(stage: StageKey) {
+  function renderColumnBody(stage: StageKey, isMobileView = false) {
     const items = columns[stage];
+    const meta = STAGE_META[stage];
 
     if (items.length === 0) {
+      if (isMobileView) {
+        return (
+          <div className="bg-white border border-[#E5E7EB] rounded-xl py-10 px-5 text-center text-[13px] text-[#6B7280]">
+            {mode === 'downline'
+              ? `${staff?.name || 'RM ini'} belum punya lead.`
+              : 'Belum ada lead. Tambahkan lead pertamamu.'}
+          </div>
+        );
+      }
       return (
-        <div className="rounded-[10px] border border-dashed border-[#E5E7EB] bg-white/60 px-4 py-8 text-center">
-          <div className="text-[12px] font-medium text-[#6B7280]">{STAGE_META[stage].emptyText}</div>
-          {stage === 'Open' && mode === 'my' && !hasActiveFilters && (
+        <div className="py-12 px-4 text-center space-y-2">
+          <div className="text-[13px] text-[#6B7280]">
+            {stage === 'Closed'
+              ? isPastArchiveDateFilter
+                ? 'Belum ada lead Closed pada rentang ini'
+                : 'Belum ada lead Closed hari ini'
+              : 'Belum ada lead'}
+          </div>
+          {stage === 'Open' && mode === 'my' && (
             <button
               type="button"
               onClick={onNewLead}
-              className="mt-3 h-[34px] px-3.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-[12px] font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+              className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#5B2C91] hover:text-[#4A1E7A] hover:underline transition-colors"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Tambah Own Lead</span>
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>Tambah lead</span>
             </button>
           )}
         </div>
       );
     }
 
-    // Closed column is ALWAYS grouped by date (Hari Ini, Kemarin, earlier dates)
-    if (stage === 'Closed') {
-      return (
-        <div className="space-y-4">
-          {closedDateGroups.map((group) => (
-            <div key={group.dateKey} className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2 px-0.5">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#6B7280]">
-                  <Calendar className="w-3 h-3 text-[#9CA3AF]" />
-                  <span>{group.label}</span>
-                </span>
-                <span className="text-[11px] font-semibold text-[#6B7280] tabular-nums">{group.items.length}</span>
-              </div>
-              <div className="space-y-2.5">{group.items.map((lead) => renderLeadCard(lead, 'Closed'))}</div>
-            </div>
-          ))}
-        </div>
-      );
-    }
-
-    // Optional sub-grouping inside Open / Pending columns when user picks Group By
+    // Sub-grouping across ALL columns (Open, Pending, Closed) when user selects Group By (e.g. Jenis Leads / Leads Type)
     if (groupBy !== 'none') {
       const subMap = new Map<string, Lead[]>();
       for (const l of items) {
@@ -850,19 +1007,65 @@ export function MyLeadsPage({
         list.push(l);
         subMap.set(key, list);
       }
+      const sortedGroups = Array.from(subMap.entries()).sort((a, b) => {
+        if (b[1].length !== a[1].length) return b[1].length - a[1].length;
+        return a[0].localeCompare(b[0], 'id');
+      });
+      return (
+        <div className="space-y-3">
+          {sortedGroups.map(([subLabel, subItems]) => {
+            const groupKey = `${groupBy}::${stage}::${subLabel}`;
+            const isExpanded = !collapsedGroups[groupKey];
+            return (
+              <div key={groupKey}>
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  onClick={() => toggleGroupCollapse(groupKey)}
+                  className={`w-full min-h-[40px] lg:min-h-0 flex items-center justify-between gap-2 px-3 py-2 lg:px-2.5 lg:py-1.5 rounded-lg border text-left transition-all cursor-pointer hover:brightness-[0.97] focus:outline-none focus:ring-2 focus:ring-[#5B2C91]/25 ${meta.groupHeaderClass}`}
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    {isExpanded ? (
+                      <ChevronDown className="w-4 h-4 lg:w-3.5 lg:h-3.5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 lg:w-3.5 lg:h-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="text-[11.5px] lg:text-[11px] font-bold uppercase tracking-wide truncate">
+                      {subLabel}
+                    </span>
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums shrink-0 ${meta.groupBadgeClass}`}
+                  >
+                    {subItems.length} {subItems.length === 1 ? 'lead' : 'leads'}
+                  </span>
+                </button>
+                {isExpanded && (
+                  <div className="mt-2.5 space-y-2.5">
+                    {subItems.map((lead) => renderLeadCard(lead, stage))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    // Closed column is grouped by date (Hari Ini, Kemarin, earlier dates) when Group By = Tahap Kanban
+    if (stage === 'Closed') {
       return (
         <div className="space-y-4">
-          {Array.from(subMap.entries()).map(([subLabel, subItems]) => (
-            <div key={subLabel} className="space-y-2.5">
+          {closedDateGroups.map((group) => (
+            <div key={group.dateKey} className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 px-0.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-[#6B7280] truncate">
-                  {subLabel}
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#065F46]/80">
+                  <Calendar className="w-3 h-3 text-[#059669]" />
+                  <span>{group.label}</span>
                 </span>
-                <span className="text-[11px] font-semibold text-[#6B7280] tabular-nums shrink-0">
-                  {subItems.length}
-                </span>
+                <span className="text-[11px] font-semibold text-[#065F46]/80 tabular-nums">{group.items.length}</span>
               </div>
-              <div className="space-y-2.5">{subItems.map((lead) => renderLeadCard(lead, stage))}</div>
+              <div className="space-y-2.5">{group.items.map((lead) => renderLeadCard(lead, 'Closed'))}</div>
             </div>
           ))}
         </div>
@@ -875,6 +1078,8 @@ export function MyLeadsPage({
   function renderColumnHeader(stage: StageKey, compact?: boolean) {
     const meta = STAGE_META[stage];
     const items = columns[stage];
+    const headerLabel =
+      stage === 'Closed' ? (isPastArchiveDateFilter ? 'Closed' : 'Closed hari ini') : meta.label;
     const stageAmount =
       stage === 'Closed'
         ? items.reduce((sum, l) => {
@@ -882,75 +1087,98 @@ export function MyLeadsPage({
             return outcome.isWon ? sum + Number(l.amount || 0) : sum;
           }, 0)
         : items.reduce((sum, l) => sum + Number(l.amount || 0), 0);
-    const closedWonCnt =
-      stage === 'Closed'
-        ? items.filter((l) => classifyClosedOutcome(l, metaByLeadId[l.leadId]?.closedResult).isWon).length
-        : 0;
 
     return (
       <div
-        className={`flex items-center justify-between gap-2 border-b border-[#E5E7EB] bg-white ${
+        className={`${meta.headerClass} ${
           compact ? 'px-3.5 py-2.5' : 'px-4 py-3'
         }`}
       >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dotClass}`} />
-            <h2 className="text-[13.5px] font-bold text-[#111827] tracking-tight">{meta.label}</h2>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${meta.dotClass}`} />
+            <h2 className={`text-[13px] font-bold tracking-tight ${meta.titleClass}`}>{headerLabel}</h2>
             <span
-              className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold tabular-nums ${meta.counterClass}`}
+              className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums shrink-0 ${meta.counterClass}`}
             >
               {items.length}
             </span>
           </div>
-          <div className="text-[11px] text-[#6B7280] mt-0.5 truncate tabular-nums">
-            {items.length > 0
-              ? stage === 'Closed'
-                ? `Closing (${closedWonCnt}): ${formatIDR(stageAmount)}`
-                : formatIDR(stageAmount)
-              : meta.subtitle}
-          </div>
-        </div>
 
-        {stage === 'Open' && mode === 'my' && (
-          <button
-            type="button"
-            onClick={onNewLead}
-            title="Tambah Own Lead Baru"
-            aria-label="Tambah Own Lead Baru"
-            className="w-7 h-7 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white inline-flex items-center justify-center transition-colors shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
+          {items.length > 0 && (
+            <span className={`text-[11.5px] font-semibold tabular-nums truncate ${meta.amountClass}`}>
+              {formatIDR(stageAmount)}
+            </span>
+          )}
+        </div>
+        {stage === 'Closed' && isPastArchiveDateFilter && (
+          <p className="text-[11px] text-[#065F46]/80 mt-1 leading-snug">
+            Menampilkan arsip Closed sesuai rentang tanggal
+          </p>
         )}
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      {/* Supervisor Read-Only Banner */}
-      {mode === 'downline' && staff && (
-        <div className="bg-white border border-[#E5E7EB] rounded-[10px] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start sm:items-center gap-2.5 text-[13px] text-[#374151] font-medium">
-            <Shield className="w-4 h-4 text-[#5B2C91] shrink-0 mt-0.5 sm:mt-0" />
+    <div className="space-y-3.5 lg:space-y-4 min-w-0">
+      {/* 1. RINGKASAN MODE PANTAU: Desktop (tanpa judul/tombol kembali duplikat — sudah di header top bar) */}
+      {mode === 'downline' && (
+        <div className="hidden lg:flex lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 text-[13px] text-[#6B7280] tabular-nums">
+            {staff && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FAF8FD] border border-[#DDD6FE] text-[11px] font-semibold text-[#5B2C91]">
+                <Shield className="w-3 h-3 shrink-0" />
+                <span>{staff.salesAccount}</span>
+              </span>
+            )}
+            {staff && isStaffOnLeave && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F3F4F6] border border-[#D1D5DB] text-[11px] font-semibold text-[#4B5563]">
+                <span>Cuti</span>
+              </span>
+            )}
             <span>
-              Memantau leads milik <strong>{staff.name}</strong> ({staff.salesAccount}).
-              {canQuickReassign
-                ? ' Klik Pindahkan Lead untuk mengalihkan lead ke RM lain atau buka detail untuk coaching.'
-                : ' Perubahan data hanya dilakukan oleh RM pemilik lead.'}
+              {summaryStats.total} leads · {formatIDR(summaryStats.totalAmount)}
+              {canQuickReassign && summaryStats.total > 0 ? ' · Klik Pindahkan Lead untuk oper ke RM lain' : ''}
             </span>
           </div>
-          {onBackToTeam && (
+
+          {canQuickReassign && isStaffOnLeave && staff && (
             <button
               type="button"
-              onClick={onBackToTeam}
-              className="min-h-[44px] lg:min-h-0 lg:h-[34px] px-4 lg:px-3.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-[13.5px] lg:text-[12px] font-semibold text-white inline-flex items-center justify-center gap-1.5 self-stretch sm:self-auto shrink-0 transition-colors"
+              disabled={activeOpenPendingCount === 0}
+              title={
+                activeOpenPendingCount === 0
+                  ? 'Tidak ada lead aktif (Open/Pending) untuk dipindahkan'
+                  : `Oper semua ${activeOpenPendingCount} lead aktif ke RM lain`
+              }
+              onClick={() => setBulkReassignOpen(true)}
+              className="h-[38px] px-4 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] disabled:bg-[#E5E7EB] disabled:text-[#6B7280] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
             >
-              <ArrowLeft className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
-              Kembali ke Monitoring Team
+              <ArrowRightLeft className="w-4 h-4 shrink-0" />
+              <span>Oper Semua Lead Aktif ({activeOpenPendingCount})</span>
             </button>
           )}
+        </div>
+      )}
+
+      {/* Mobile downline bulk-reassign action ONLY when RM is on leave (no duplicate code badge or Kembali button) */}
+      {mode === 'downline' && canQuickReassign && isStaffOnLeave && staff && (
+        <div className="lg:hidden flex flex-col gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F3F4F6] border border-[#D1D5DB] text-[11px] font-semibold text-[#4B5563]">
+              <span>Cuti</span>
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={activeOpenPendingCount === 0}
+            onClick={() => setBulkReassignOpen(true)}
+            className="w-full min-h-[42px] px-4 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] disabled:bg-[#E5E7EB] disabled:text-[#6B7280] text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <ArrowRightLeft className="w-4 h-4 shrink-0" />
+            <span>Oper Semua Lead Aktif ({activeOpenPendingCount})</span>
+          </button>
         </div>
       )}
 
@@ -971,76 +1199,19 @@ export function MyLeadsPage({
         </div>
       )}
 
-      {/* Filter & Board Controls Bar */}
-      <div className="bg-white border border-[#E5E7EB] rounded-xl p-3.5 lg:p-4 space-y-3">
-        {/* Quick Queue & Priority Filter Pills (replaces separate Follow Up menu) */}
-        <div className="flex flex-wrap items-center gap-2 pb-2.5 border-b border-[#F3F4F6]">
-          {(
-            [
-              { key: 'all', label: 'Semua', count: quickFilterCounts.all, icon: null },
-              { key: 'follow-up', label: 'Perlu Follow Up', count: quickFilterCounts.followUp, icon: null },
-              {
-                key: 'overdue',
-                label: 'Overdue',
-                count: quickFilterCounts.overdue,
-                icon: <AlertCircle className="w-3.5 h-3.5 shrink-0" />,
-              },
-              {
-                key: 'priority',
-                label: 'Muamalat Prioritas',
-                count: quickFilterCounts.priority,
-                icon: <Crown className="w-3.5 h-3.5 shrink-0" />,
-              },
-            ] as const
-          ).map((opt) => {
-            const active = quickFilter === opt.key;
-            return (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => handleSelectQuickFilter(opt.key)}
-                className={`min-h-[44px] lg:min-h-0 lg:h-[34px] px-3 rounded-lg text-[13px] lg:text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors tabular-nums ${
-                  active
-                    ? 'bg-[#5B2C91] hover:bg-[#4A1E7A] text-white shadow-sm'
-                    : 'bg-[#FAF8FD] border border-[#DDD6FE] text-[#5B2C91] hover:bg-[#EDE9FE]'
-                }`}
-              >
-                {opt.icon}
-                <span>{opt.label}</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[11px] lg:text-[10px] font-bold ${
-                    active ? 'bg-white/20 text-white' : 'bg-white text-[#5B2C91]'
-                  }`}
-                >
-                  {opt.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap items-end gap-2.5">
-          {mode === 'my' && (
-            <button
-              type="button"
-              onClick={onNewLead}
-              className="w-full sm:w-auto min-h-[46px] lg:min-h-0 lg:h-[38px] px-4 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[14px] lg:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              <span>New Own Lead</span>
-            </button>
-          )}
-
-          {/* Unified Search */}
-          <div className="w-full sm:flex-1 sm:min-w-[210px]">
-            <label className="block text-[11px] font-medium text-[#6B7280] mb-1">Cari Nasabah / Reference No</label>
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+      {/* 2. KONTROL PENCARIAN & FILTER */}
+      <div className="space-y-2.5">
+        {/* MOBILE (< lg): Row 1 = Search + Filter Icon Button; Row 2 = 2 non-truncating chips (Group by & Tanggal) */}
+        <div className="lg:hidden space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Nama nasabah, CIF, No HP, produk..."
-                className="w-full h-[38px] pl-8 pr-8 rounded-lg border border-[#D1D5DB] bg-white text-[13px] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#5B2C91] focus:outline-none"
+                placeholder="Cari nama, CIF, no. HP"
+                aria-label="Cari nama, CIF, atau nomor HP"
+                className="w-full h-[44px] pl-9 pr-8 rounded-xl border border-[#E5E7EB] bg-white text-[13.5px] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#5B2C91] focus:outline-none transition-colors"
               />
               {searchQuery && (
                 <button
@@ -1049,167 +1220,472 @@ export function MyLeadsPage({
                   aria-label="Hapus pencarian"
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9CA3AF] hover:text-[#374151]"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               )}
             </div>
-          </div>
 
-          {/* Status Filter */}
-          <div className="flex-1 min-w-[140px] sm:flex-none sm:w-[185px]">
-            <label className="block text-[11px] font-medium text-[#6B7280] mb-1">Status</label>
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                const next = e.target.value;
-                setStatusFilter(next);
-                if (next === 'Open' || next === 'Pending' || next === 'Closed') {
-                  setMobileStage(next);
-                }
-                load(next);
-              }}
-              className="w-full h-[38px] px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-[13px] font-medium text-[#111827] focus:border-[#5B2C91] focus:outline-none"
-            >
-              <option value="ALL">Semua Status</option>
-              <option value="ACTIVE">Active (Open &amp; Pending)</option>
-              <option value="Open">Open</option>
-              <option value="Pending">Pending</option>
-              <option value="Closed">Closed</option>
-            </select>
-          </div>
-
-          {/* Source Filter */}
-          <div className="flex-1 min-w-[130px] sm:flex-none sm:w-[155px]">
-            <label className="block text-[11px] font-medium text-[#6B7280] mb-1">Source</label>
-            <select
-              value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value)}
-              className="w-full h-[38px] px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-[13px] font-medium text-[#111827] focus:border-[#5B2C91] focus:outline-none"
-            >
-              <option value="ALL">Semua Source</option>
-              {knownSources.map((src) => (
-                <option key={src} value={src}>
-                  {src}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Sub-Group Filter */}
-          <div className="flex-1 min-w-[135px] sm:flex-none sm:w-[155px]">
-            <label className="block text-[11px] font-medium text-[#6B7280] mb-1">Group By</label>
-            <select
-              value={groupBy}
-              onChange={(e) => setGroupBy(e.target.value as GroupByKey)}
-              className="w-full h-[38px] px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-[13px] font-medium text-[#111827] focus:border-[#5B2C91] focus:outline-none"
-            >
-              <option value="none">Tahap Kanban</option>
-              <option value="leadsType">Leads Type</option>
-              <option value="segment">Segment</option>
-              <option value="product">Product</option>
-            </select>
-          </div>
-
-          {hasActiveFilters && (
             <button
               type="button"
-              onClick={handleResetFilters}
-              className="min-h-[44px] lg:min-h-0 lg:h-[38px] px-3.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-[13.5px] lg:text-[12px] font-semibold text-white inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+              aria-label="Filter leads"
+              aria-expanded={filterPanelOpen}
+              aria-controls="myleads-filter-bottom-sheet"
+              onClick={() => setFilterPanelOpen(true)}
+              className={`relative w-[44px] h-[44px] rounded-xl border inline-flex items-center justify-center shrink-0 transition-colors ${
+                filterPanelOpen || advancedFilterCount > 0
+                  ? 'bg-[#FAF8FD] border-[#5B2C91] text-[#5B2C91]'
+                  : 'bg-white border-[#E5E7EB] text-[#374151]'
+              }`}
             >
-              <RotateCcw className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
-              <span>Reset</span>
+              <SlidersHorizontal className="w-4 h-4 shrink-0" />
+              {advancedFilterCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#5B2C91] text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
+                  {advancedFilterCount}
+                </span>
+              )}
             </button>
-          )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              className={`relative inline-flex items-center gap-1.5 h-[36px] px-2.5 sm:px-3 rounded-full border text-[12px] sm:text-[12.5px] whitespace-nowrap cursor-pointer transition-colors ${
+                groupBy !== 'none'
+                  ? 'bg-[#FAF8FD] border-[#5B2C91] text-[#5B2C91] font-semibold'
+                  : 'bg-white border-[#E5E7EB] text-[#374151] font-medium'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 text-[#5B2C91] shrink-0" />
+              <span>
+                {groupBy === 'none'
+                  ? 'Tahap Kanban'
+                  : groupBy === 'leadsType'
+                  ? 'Jenis Leads'
+                  : groupBy === 'segment'
+                  ? 'Segment'
+                  : 'Produk'}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
+              <select
+                aria-label="Group By Leads"
+                value={groupBy}
+                onChange={(e) => setGroupBy(e.target.value as GroupByKey)}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              >
+                <option value="none">Group: Tahap Kanban</option>
+                <option value="leadsType">Group: Jenis Leads</option>
+                <option value="segment">Group: Segment</option>
+                <option value="product">Group: Produk</option>
+              </select>
+            </label>
+
+            <label
+              className={`relative inline-flex items-center gap-1.5 h-[36px] px-2.5 sm:px-3 rounded-full border text-[12px] sm:text-[12.5px] whitespace-nowrap cursor-pointer transition-colors ${
+                datePreset !== 'all'
+                  ? 'bg-[#FAF8FD] border-[#5B2C91] text-[#5B2C91] font-semibold'
+                  : 'bg-white border-[#E5E7EB] text-[#374151] font-medium'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#6B7280] shrink-0" />
+              <span>
+                {datePreset === 'all'
+                  ? 'Semua tanggal'
+                  : datePreset === 'today'
+                  ? 'Hari ini'
+                  : datePreset === '7d'
+                  ? '7 hari'
+                  : datePreset === '30d'
+                  ? '30 hari'
+                  : datePreset === 'mtd'
+                  ? 'Bulan ini'
+                  : 'Custom'}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
+              <select
+                aria-label="Filter rentang tanggal"
+                value={datePreset}
+                onChange={(e) => handleSelectDatePreset(e.target.value as DateFilterPreset)}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              >
+                <option value="all">Semua tanggal</option>
+                <option value="today">Hari ini</option>
+                <option value="7d">7 hari</option>
+                <option value="30d">30 hari</option>
+                <option value="mtd">Bulan ini</option>
+                <option value="custom">Custom</option>
+              </select>
+            </label>
+          </div>
         </div>
 
-        {/* Board Controls Strip */}
-        <div className="border-t border-[#F3F4F6] pt-3 flex flex-wrap items-center justify-between gap-2.5">
-          {/* Summary Stats */}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-[#6B7280] tabular-nums">
-            <span>
-              Total <strong className="text-[#111827] font-semibold">{summaryStats.total}</strong> leads
-            </span>
-            <span className="hidden sm:inline text-[#D1D5DB]">|</span>
-            <span className="hidden sm:inline">
-              Nominal <strong className="text-[#111827] font-semibold">{formatIDR(summaryStats.totalAmount)}</strong>
-            </span>
-            {summaryStats.overdueCount > 0 && (
-              <>
-                <span className="text-[#D1D5DB]">|</span>
-                <span className="inline-flex items-center gap-1 text-[#B91C1C] font-semibold">
-                  <AlertCircle className="w-3.5 h-3.5" />
-                  <span>{summaryStats.overdueCount} Overdue</span>
-                </span>
-              </>
+        {/* DESKTOP (lg+): Unchanged single-row Search + Group By + Date + Filter Popover */}
+        <div className="hidden lg:flex items-center gap-2">
+          {/* Search Input flex-1 */}
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama, CIF, no. HP"
+              aria-label="Cari nama, CIF, atau nomor HP"
+              className="w-full h-[38px] pl-9 pr-9 rounded-lg border border-[#E5E7EB] bg-white text-[13px] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#5B2C91] focus:outline-none transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9CA3AF] hover:text-[#374151]"
+              >
+                <X className="w-4 h-4" />
+              </button>
             )}
           </div>
 
-          {/* Right Controls: Column Order Toggle + Mobile View Mode Toggle */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleToggleOrder}
-              title="Ubah urutan kolom Kanban"
-              className="min-h-[44px] lg:min-h-0 lg:h-[34px] px-3 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-[13px] lg:text-[11.5px] font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
-            >
-              <ArrowLeftRight className="w-4 h-4 lg:w-3.5 lg:h-3.5 text-white" />
-              <span>
-                {columnOrder === 'open-first' ? 'Open · Pending · Closed' : 'Pending · Open · Closed'}
-              </span>
-            </button>
+          {/* Right compact controls: Group By dropdown + Date dropdown + Filter popover trigger */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="relative min-w-0">
+              <Layers className="w-3.5 h-3.5 text-[#5B2C91] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                id="myleads-groupby-bar"
+                aria-label="Group By Leads"
+                value={groupBy}
+                onChange={(e) => setGroupBy(e.target.value as GroupByKey)}
+                className={`min-w-[192px] h-[38px] pl-8 pr-7 rounded-lg border text-[13px] font-medium focus:border-[#5B2C91] focus:outline-none transition-colors ${
+                  groupBy !== 'none'
+                    ? 'bg-[#FAF8FD] border-[#5B2C91] text-[#5B2C91]'
+                    : 'bg-white border-[#E5E7EB] hover:border-[#D1D5DB] text-[#111827]'
+                }`}
+              >
+                <option value="none">Group: Tahap Kanban</option>
+                <option value="leadsType">Group: Jenis Leads</option>
+                <option value="segment">Group: Segment</option>
+                <option value="product">Group: Produk</option>
+              </select>
+            </div>
 
-            {/* Mobile-only Tab vs Swipe Mode Toggle */}
-            <div className="lg:hidden inline-flex items-center rounded-lg border border-[#DDD6FE] bg-[#FAF8FD] p-1">
+            <div className="relative min-w-0">
+              <Calendar className="w-3.5 h-3.5 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                id="myleads-date-preset"
+                aria-label="Filter rentang tanggal"
+                value={datePreset}
+                onChange={(e) => handleSelectDatePreset(e.target.value as DateFilterPreset)}
+                className="min-w-[162px] h-[38px] pl-8 pr-7 rounded-lg border border-[#E5E7EB] bg-white hover:border-[#D1D5DB] text-[13px] font-medium text-[#111827] focus:border-[#5B2C91] focus:outline-none transition-colors"
+              >
+                <option value="all">Semua tanggal</option>
+                <option value="today">Hari ini</option>
+                <option value="7d">7 hari</option>
+                <option value="30d">30 hari</option>
+                <option value="mtd">Bulan ini</option>
+                <option value="custom">Custom</option>
+              </select>
+            </div>
+
+            <div className="relative" ref={filterMenuRef}>
               <button
                 type="button"
-                onClick={() => setMobileView('tabs')}
-                className={`min-h-[36px] px-3 rounded-md text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                  mobileView === 'tabs'
-                    ? 'bg-[#5B2C91] text-white shadow-sm'
-                    : 'text-[#5B2C91] hover:bg-[#EDE9FE]'
+                aria-expanded={filterPanelOpen}
+                aria-controls="myleads-filter-popover"
+                onClick={() => setFilterPanelOpen((prev) => !prev)}
+                className={`h-[38px] px-3.5 rounded-lg border text-[13px] font-medium inline-flex items-center justify-center gap-2 transition-colors ${
+                  filterPanelOpen || advancedFilterCount > 0
+                    ? 'bg-[#FAF8FD] border-[#5B2C91] text-[#5B2C91]'
+                    : 'bg-white border-[#E5E7EB] text-[#374151] hover:border-[#D1D5DB]'
                 }`}
               >
-                <LayoutList className="w-3.5 h-3.5" />
-                <span>Tab</span>
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span>Filter</span>
+                {advancedFilterCount > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#5B2C91] text-white text-[10.5px] font-bold inline-flex items-center justify-center tabular-nums">
+                    {advancedFilterCount}
+                  </span>
+                )}
               </button>
-              <button
-                type="button"
-                onClick={() => setMobileView('swipe')}
-                className={`min-h-[36px] px-3 rounded-md text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                  mobileView === 'swipe'
-                    ? 'bg-[#5B2C91] text-white shadow-sm'
-                    : 'text-[#5B2C91] hover:bg-[#EDE9FE]'
-                }`}
-              >
-                <Columns3 className="w-3.5 h-3.5" />
-                <span>Geser</span>
-              </button>
+
+              {/* Desktop Filter & Sort Popover Panel */}
+              {filterPanelOpen && (
+                <div
+                  id="myleads-filter-popover"
+                  className="absolute top-full right-0 mt-2 w-[340px] z-40 bg-white border border-[#E5E7EB] rounded-xl shadow-[0_12px_32px_rgba(17,24,39,0.12)] p-4 space-y-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F3F4F6]">
+                    <span className="text-[13px] font-bold text-[#111827]">Filter &amp; Urutkan</span>
+                    <button
+                      type="button"
+                      onClick={() => setFilterPanelOpen(false)}
+                      aria-label="Tutup panel filter"
+                      className="p-1 rounded-md text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827]"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="myleads-sort-by"
+                      className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#4B5563] mb-1"
+                    >
+                      <ArrowUpDown className="w-3.5 h-3.5 text-[#5B2C91]" />
+                      <span>Urutkan</span>
+                    </label>
+                    <select
+                      id="myleads-sort-by"
+                      aria-label="Urutkan kartu leads"
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value as LeadSortBy)}
+                      className="w-full h-[36px] px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-[13px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                    >
+                      <option value="priority">Prioritas (Muamalat Prioritas &amp; Tenggat)</option>
+                      <option value="date-desc">Tanggal Terbaru → Terlama</option>
+                      <option value="date-asc">Tanggal Terlama → Terbaru</option>
+                      <option value="due-asc">Tenggat Terdekat (Due Date)</option>
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label htmlFor="myleads-status-filter" className="block text-[11.5px] font-semibold text-[#4B5563] mb-1">
+                        Status
+                      </label>
+                      <select
+                        id="myleads-status-filter"
+                        value={statusFilter}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setStatusFilter(next);
+                          if (next === 'Open' || next === 'Pending' || next === 'Closed') {
+                            setMobileStage(next);
+                          }
+                          load(next);
+                        }}
+                        className="w-full h-[36px] px-2 rounded-lg border border-[#D1D5DB] bg-white text-[12.5px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                      >
+                        <option value="ALL">Semua Status</option>
+                        <option value="ACTIVE">Active (Open &amp; Pending)</option>
+                        <option value="Open">Open</option>
+                        <option value="Pending">Pending</option>
+                        <option value="Closed">Closed</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="myleads-source-filter" className="block text-[11.5px] font-semibold text-[#4B5563] mb-1">
+                        Source
+                      </label>
+                      <select
+                        id="myleads-source-filter"
+                        value={sourceFilter}
+                        onChange={(e) => setSourceFilter(e.target.value)}
+                        className="w-full h-[36px] px-2 rounded-lg border border-[#D1D5DB] bg-white text-[12.5px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                      >
+                        <option value="ALL">Semua Source</option>
+                        {knownSources.map((src) => (
+                          <option key={src} value={src}>
+                            {src}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label htmlFor="myleads-groupby-filter" className="block text-[11.5px] font-semibold text-[#4B5563] mb-1">
+                        Group By
+                      </label>
+                      <select
+                        id="myleads-groupby-filter"
+                        value={groupBy}
+                        onChange={(e) => setGroupBy(e.target.value as GroupByKey)}
+                        className="w-full h-[36px] px-2 rounded-lg border border-[#D1D5DB] bg-white text-[12.5px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                      >
+                        <option value="none">Tahap Kanban</option>
+                        <option value="leadsType">Jenis Leads (Leads Type)</option>
+                        <option value="segment">Segment</option>
+                        <option value="product">Produk</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="myleads-col-order" className="block text-[11.5px] font-semibold text-[#4B5563] mb-1">
+                        Urutan Kolom
+                      </label>
+                      <select
+                        id="myleads-col-order"
+                        value={columnOrder}
+                        onChange={(e) => {
+                          const next = e.target.value as ColumnOrderMode;
+                          setColumnOrder(next);
+                          if (mobileStage !== 'Closed') {
+                            setMobileStage(next === 'open-first' ? 'Open' : 'Pending');
+                          }
+                        }}
+                        className="w-full h-[36px] px-2 rounded-lg border border-[#D1D5DB] bg-white text-[12.5px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                      >
+                        <option value="open-first">Open · Pending · Closed</option>
+                        <option value="pending-first">Pending · Open · Closed</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="pt-2.5 border-t border-[#F3F4F6] flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      disabled={!hasActiveFilters}
+                      onClick={handleResetFilters}
+                      className="h-[34px] px-3 rounded-lg text-[12.5px] font-semibold text-[#DC2626] hover:bg-[#FEF2F2] disabled:opacity-40 inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reset</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFilterPanelOpen(false)}
+                      className="h-[34px] px-4 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[12.5px] font-semibold transition-colors"
+                    >
+                      Terapkan
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
+
+        {/* Custom Date Range Strip (HANYA muncul saat Custom dipilih) */}
+        {datePreset === 'custom' && (
+          <div className="bg-white border border-[#E5E7EB] rounded-lg px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 min-w-0">
+                <label htmlFor="myleads-date-from" className="text-[11.5px] font-semibold text-[#6B7280] shrink-0">
+                  Dari
+                </label>
+                <input
+                  id="myleads-date-from"
+                  type="date"
+                  aria-label="Filter tanggal mulai"
+                  value={startDate}
+                  onChange={(e) => handleChangeStartDate(e.target.value)}
+                  className="w-full sm:w-[146px] min-h-[40px] lg:min-h-0 lg:h-[34px] px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-[12.5px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 min-w-0">
+                <label htmlFor="myleads-date-to" className="text-[11.5px] font-semibold text-[#6B7280] shrink-0">
+                  Sampai
+                </label>
+                <input
+                  id="myleads-date-to"
+                  type="date"
+                  aria-label="Filter tanggal selesai"
+                  value={endDate}
+                  onChange={(e) => handleChangeEndDate(e.target.value)}
+                  className="w-full sm:w-[146px] min-h-[40px] lg:min-h-0 lg:h-[34px] px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-[12.5px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSelectDatePreset('all')}
+              className="self-start sm:self-auto text-[12px] font-semibold text-[#5B2C91] hover:underline"
+            >
+              Reset tanggal
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Main Kanban Content */}
+      {/* 3. 1 BARIS TAB UNDERLINE TENANG: Semua | Perlu follow up | Overdue (merah) | Prioritas (Mobile: 1 horizontal scrollable line) */}
+      <div className="border-b border-[#E5E7EB] flex items-center justify-between gap-3 min-w-0">
+        <div
+          role="tablist"
+          aria-label="Filter cepat leads"
+          className="flex flex-nowrap lg:flex-wrap items-center gap-x-3 sm:gap-x-5 lg:gap-x-6 overflow-x-auto lg:overflow-visible whitespace-nowrap -mb-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0 flex-1"
+        >
+          {(
+            [
+              { key: 'all', label: 'Semua', count: quickFilterCounts.all, isDanger: false },
+              { key: 'follow-up', label: 'Perlu follow up', count: quickFilterCounts.followUp, isDanger: false },
+              { key: 'overdue', label: 'Overdue', count: quickFilterCounts.overdue, isDanger: true },
+              { key: 'priority', label: 'Prioritas', count: quickFilterCounts.priority, isDanger: false },
+            ] as const
+          ).map((tab) => {
+            const active = quickFilter === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => handleSelectQuickFilter(tab.key)}
+                className={`min-h-[42px] lg:min-h-0 lg:py-2.5 px-0.5 border-b-2 text-[12.5px] sm:text-[13px] inline-flex items-center gap-1 sm:gap-1.5 shrink-0 transition-colors tabular-nums whitespace-nowrap ${
+                  active
+                    ? tab.isDanger
+                      ? 'border-[#DC2626] text-[#DC2626] font-semibold'
+                      : 'border-[#5B2C91] text-[#111827] font-semibold'
+                    : tab.isDanger
+                    ? 'border-transparent text-[#DC2626] hover:border-[#FECACA] font-medium'
+                    : 'border-transparent text-[#6B7280] hover:text-[#111827] font-medium'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`text-[12px] font-semibold ${
+                    tab.isDanger
+                      ? 'text-[#DC2626]'
+                      : active
+                      ? 'text-[#5B2C91]'
+                      : 'text-[#9CA3AF]'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={handleResetFilters}
+            className="hidden lg:inline-flex items-center gap-1 text-[12px] font-medium text-[#6B7280] hover:text-[#DC2626] pb-1.5 shrink-0 transition-colors"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Reset</span>
+          </button>
+        )}
+      </div>
+
+      {/* 4. PAPAN KANBAN 3 KOLOM BERSIH (Open | Pending | Closed) */}
       {loading ? (
         <div className="bg-white border border-[#E5E7EB] rounded-xl p-10 text-center text-[13px] text-[#6B7280]">
           Memuat papan Kanban leads...
         </div>
       ) : (
         <>
-          {/* DESKTOP (lg+): 3-Column Horizontal Kanban Board with Thin Vertical Dividers */}
-          <div className="hidden lg:grid lg:grid-cols-3 lg:divide-x lg:divide-[#E5E7EB] bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
-            {orderedStages.map((stage) => (
-              <section key={stage} className="min-w-0 flex flex-col bg-[#FAFAFC]/70">
-                {renderColumnHeader(stage)}
-                <div className="p-3.5 flex-1">{renderColumnBody(stage)}</div>
-              </section>
-            ))}
+          {/* DESKTOP (lg+): 3-Column Tinted Horizontal Kanban Board */}
+          <div className="hidden lg:grid lg:grid-cols-3 gap-3.5 items-stretch">
+            {orderedStages.map((stage) => {
+              const meta = STAGE_META[stage];
+              return (
+                <section
+                  key={stage}
+                  className={`min-w-0 flex flex-col border rounded-xl overflow-hidden ${meta.columnClass}`}
+                >
+                  {renderColumnHeader(stage)}
+                  <div className="p-3.5 flex-1">{renderColumnBody(stage)}</div>
+                </section>
+              );
+            })}
           </div>
 
-          {/* MOBILE (< lg, 412px): Stage Tabs Default OR Optional Horizontal Swipe Mode */}
-          <div className="lg:hidden space-y-3">
-            {/* Stage Tab Bar with Counters */}
-            <div className="grid grid-cols-3 gap-2">
+          {/* MOBILE (< lg, 360px/412px): Segmented Control + Clean Card List (no repeated stage header) */}
+          <div className="lg:hidden space-y-3 pb-20">
+            <div
+              role="tablist"
+              aria-label="Tahap leads"
+              className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB]"
+            >
               {orderedStages.map((stage) => {
                 const isActive = mobileStage === stage;
                 const meta = STAGE_META[stage];
@@ -1218,16 +1694,20 @@ export function MyLeadsPage({
                   <button
                     key={stage}
                     type="button"
-                    onClick={() => (mobileView === 'swipe' ? scrollToSwipeStage(stage) : setMobileStage(stage))}
-                    className={`min-h-[46px] px-2 rounded-[10px] border flex items-center justify-center gap-1.5 text-[13.5px] font-semibold transition-colors ${
-                      isActive ? `${meta.activeTabClass} shadow-sm` : meta.inactiveTabClass
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setMobileStage(stage)}
+                    className={`min-h-[40px] px-1.5 rounded-lg flex items-center justify-center gap-1 text-[12.5px] transition-all ${
+                      isActive
+                        ? 'bg-white text-[#111827] font-bold shadow-sm'
+                        : 'text-[#6B7280] font-medium hover:text-[#111827]'
                     }`}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isActive ? 'bg-white' : meta.dotClass}`} />
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${meta.dotClass}`} />
                     <span className="truncate">{meta.label}</span>
                     <span
                       className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums shrink-0 ${
-                        isActive ? 'bg-white/20 text-white' : 'bg-white/80 text-current'
+                        isActive ? meta.counterClass : 'bg-black/[0.06] text-[#4B5563]'
                       }`}
                     >
                       {count}
@@ -1237,32 +1717,182 @@ export function MyLeadsPage({
               })}
             </div>
 
-            {mobileView === 'tabs' ? (
-              /* Full-width single-thumb stage panel (Zero horizontal overflow) */
-              <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
-                {renderColumnHeader(mobileStage, true)}
-                <div className="p-3 bg-[#FAFAFC]/70">{renderColumnBody(mobileStage)}</div>
-              </div>
-            ) : (
-              /* Optional Horizontal Swipe Kanban Mode */
-              <div
-                ref={swipeContainerRef}
-                onScroll={handleSwipeScroll}
-                className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-2"
-              >
-                {orderedStages.map((stage) => (
-                  <section
-                    key={stage}
-                    className="w-[86%] max-w-[340px] shrink-0 snap-start bg-white border border-[#E5E7EB] rounded-xl overflow-hidden flex flex-col"
-                  >
-                    {renderColumnHeader(stage, true)}
-                    <div className="p-3 bg-[#FAFAFC]/70 flex-1">{renderColumnBody(stage)}</div>
-                  </section>
-                ))}
-              </div>
-            )}
+            <div>{renderColumnBody(mobileStage, true)}</div>
           </div>
         </>
+      )}
+
+      {/* Mobile Floating Action Button (FAB) Lead baru */}
+      {mode === 'my' && (
+        <button
+          type="button"
+          onClick={onNewLead}
+          className="lg:hidden fixed right-4 bottom-[76px] z-20 h-[48px] px-4 rounded-full bg-[#5B2C91] hover:bg-[#4A1E7A] active:scale-[0.98] text-white text-[13.5px] font-semibold shadow-[0_6px_20px_rgba(91,44,145,0.35)] inline-flex items-center gap-1.5 transition-all"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>Lead baru</span>
+        </button>
+      )}
+
+      {/* Mobile Filter Bottom Sheet (< lg) */}
+      {filterPanelOpen && (
+        <div
+          id="myleads-filter-bottom-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Filter dan Urutkan Leads"
+          className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end"
+        >
+          <div
+            className="fixed inset-0 bg-black/45"
+            onClick={() => setFilterPanelOpen(false)}
+          />
+          <div className="relative z-10 bg-white rounded-t-2xl shadow-2xl max-h-[85dvh] flex flex-col overflow-hidden">
+            <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+              <span className="w-10 h-1 rounded-full bg-[#D1D5DB]" />
+            </div>
+            <div className="px-4 py-2.5 border-b border-[#F3F4F6] flex items-center justify-between gap-2 shrink-0">
+              <span className="text-[14px] font-bold text-[#111827]">Filter &amp; Urutkan</span>
+              <button
+                type="button"
+                onClick={() => setFilterPanelOpen(false)}
+                aria-label="Tutup filter"
+                className="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F3F4F6]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3.5 overflow-y-auto">
+              <div>
+                <label
+                  htmlFor="myleads-sort-by-mobile"
+                  className="flex items-center gap-1.5 text-[12px] font-semibold text-[#4B5563] mb-1.5"
+                >
+                  <ArrowUpDown className="w-3.5 h-3.5 text-[#5B2C91]" />
+                  <span>Urutkan</span>
+                </label>
+                <select
+                  id="myleads-sort-by-mobile"
+                  aria-label="Urutkan kartu leads"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as LeadSortBy)}
+                  className="w-full h-[42px] px-3 rounded-lg border border-[#D1D5DB] bg-white text-[13px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                >
+                  <option value="priority">Prioritas (Muamalat Prioritas &amp; Tenggat)</option>
+                  <option value="date-desc">Tanggal Terbaru → Terlama</option>
+                  <option value="date-asc">Tanggal Terlama → Terbaru</option>
+                  <option value="due-asc">Tenggat Terdekat (Due Date)</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor="myleads-status-filter-mobile" className="block text-[12px] font-semibold text-[#4B5563] mb-1.5">
+                    Status
+                  </label>
+                  <select
+                    id="myleads-status-filter-mobile"
+                    value={statusFilter}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setStatusFilter(next);
+                      if (next === 'Open' || next === 'Pending' || next === 'Closed') {
+                        setMobileStage(next);
+                      }
+                      load(next);
+                    }}
+                    className="w-full h-[42px] px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-[12.5px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                  >
+                    <option value="ALL">Semua Status</option>
+                    <option value="ACTIVE">Active (Open &amp; Pending)</option>
+                    <option value="Open">Open</option>
+                    <option value="Pending">Pending</option>
+                    <option value="Closed">Closed</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="myleads-source-filter-mobile" className="block text-[12px] font-semibold text-[#4B5563] mb-1.5">
+                    Source
+                  </label>
+                  <select
+                    id="myleads-source-filter-mobile"
+                    value={sourceFilter}
+                    onChange={(e) => setSourceFilter(e.target.value)}
+                    className="w-full h-[42px] px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-[12.5px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                  >
+                    <option value="ALL">Semua Source</option>
+                    {knownSources.map((src) => (
+                      <option key={src} value={src}>
+                        {src}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor="myleads-groupby-filter-mobile" className="block text-[12px] font-semibold text-[#4B5563] mb-1.5">
+                    Group By
+                  </label>
+                  <select
+                    id="myleads-groupby-filter-mobile"
+                    value={groupBy}
+                    onChange={(e) => setGroupBy(e.target.value as GroupByKey)}
+                    className="w-full h-[42px] px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-[12.5px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                  >
+                    <option value="none">Tahap Kanban</option>
+                    <option value="leadsType">Jenis Leads (Leads Type)</option>
+                    <option value="segment">Segment</option>
+                    <option value="product">Produk</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="myleads-col-order-mobile" className="block text-[12px] font-semibold text-[#4B5563] mb-1.5">
+                    Urutan Kolom
+                  </label>
+                  <select
+                    id="myleads-col-order-mobile"
+                    value={columnOrder}
+                    onChange={(e) => {
+                      const next = e.target.value as ColumnOrderMode;
+                      setColumnOrder(next);
+                      if (mobileStage !== 'Closed') {
+                        setMobileStage(next === 'open-first' ? 'Open' : 'Pending');
+                      }
+                    }}
+                    className="w-full h-[42px] px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-[12.5px] text-[#111827] focus:border-[#5B2C91] focus:outline-none"
+                  >
+                    <option value="open-first">Open · Pending · Closed</option>
+                    <option value="pending-first">Pending · Open · Closed</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-t border-[#F3F4F6] bg-[#FAFAFC] grid grid-cols-2 gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={!hasActiveFilters}
+                onClick={handleResetFilters}
+                className="min-h-[44px] px-3 rounded-lg border border-[#FECACA] bg-white text-[13px] font-semibold text-[#DC2626] disabled:opacity-40 inline-flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterPanelOpen(false)}
+                className="min-h-[44px] px-4 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[13px] font-semibold"
+              >
+                Terapkan
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {/* Quick Reassign Lead Modal (Supervisor/BM only) */}
       {canQuickReassign && reassignTargetLead && (
@@ -1363,7 +1993,7 @@ export function MyLeadsPage({
                 type="button"
                 onClick={closeReassignModal}
                 disabled={reassignSubmitting}
-                className="min-h-[42px] sm:min-h-0 sm:h-[38px] px-4 rounded-lg border border-[#D1D5DB] bg-white hover:bg-[#F9FAFB] text-[13px] font-semibold text-[#374151] transition-colors"
+                className="min-h-[42px] sm:min-h-0 sm:h-[38px] px-4 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-[13px] font-semibold text-white transition-colors disabled:opacity-60"
               >
                 Batal
               </button>
@@ -1378,6 +2008,25 @@ export function MyLeadsPage({
             </div>
           </form>
         </div>
+      )}
+      {/* Bulk Reassign Modal (Supervisor/BM/HQ when RM is on leave) */}
+      {canQuickReassign && isStaffOnLeave && staff && bulkReassignOpen && (
+        <BulkReassignModal
+          sourceRm={{
+            userId: staff.userId,
+            name: staff.name,
+            salesAccount: staff.salesAccount,
+            unitId: staff.unitId,
+            unitName: staff.unitName,
+            activeCount: activeOpenPendingCount,
+          }}
+          onClose={() => setBulkReassignOpen(false)}
+          onSuccess={async (message) => {
+            setBulkReassignOpen(false);
+            setReassignNotice(message);
+            await load();
+          }}
+        />
       )}
     </div>
   );

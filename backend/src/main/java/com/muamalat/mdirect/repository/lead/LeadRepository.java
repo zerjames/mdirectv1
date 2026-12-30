@@ -95,6 +95,31 @@ public class LeadRepository {
         .execute();
   }
 
+  public List<LeadState> activeByOwnerForUpdate(UUID ownerId) {
+    return dsl.select(
+            LEADS.ID,
+            LEADS.ASSIGNED_TO_USER_ID,
+            LEADS.ORGANIZATION_UNIT_ID,
+            LEADS.CURRENT_STATUS_ID,
+            LEADS.DUE_DATE,
+            LEADS.EXPIRED_DATE,
+            STATUS_CLASSES.CODE)
+        .from(LEADS)
+        .join(STATUSES)
+        .on(STATUSES.ID.eq(LEADS.CURRENT_STATUS_ID))
+        .join(STATUS_CLASSES)
+        .on(STATUS_CLASSES.ID.eq(STATUSES.STATUS_CLASS_ID))
+        .where(
+            LEADS
+                .ASSIGNED_TO_USER_ID
+                .eq(ownerId)
+                .and(STATUS_CLASSES.CODE.in("OPEN", "PENDING")))
+        .orderBy(LEADS.ID)
+        .forUpdate()
+        .of(LEADS)
+        .fetch(this::state);
+  }
+
   public void updateStatus(
       UUID id, UUID status, String statusClass, LocalDate nextDate, Instant now) {
     dsl.update(LEADS)
@@ -129,7 +154,11 @@ public class LeadRepository {
         .on(STATUSES.ID.eq(LEADS.CURRENT_STATUS_ID))
         .join(STATUS_CLASSES)
         .on(STATUS_CLASSES.ID.eq(STATUSES.STATUS_CLASS_ID))
-        .where(STATUS_CLASSES.CODE.ne("CLOSED").and(LEADS.EXPIRED_DATE.lt(today)))
+        .where(
+            STATUS_CLASSES
+                .CODE
+                .ne("CLOSED")
+                .and(LEADS.DUE_DATE.lt(today).or(LEADS.EXPIRED_DATE.lt(today))))
         .orderBy(LEADS.ID)
         .limit(500)
         .forUpdate()

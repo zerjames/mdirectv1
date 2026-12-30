@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { api, getToken, setToken, User, reportApiError, SESSION_EXPIRED_EVENT } from './api';
+import { ArrowLeft, Plus } from 'lucide-react';
+import { api, formatIDR, getToken, setToken, User, WorkSchedule, reportApiError, SESSION_EXPIRED_EVENT } from './api';
 import { Layout, NavKey } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -8,14 +9,18 @@ import { NewOwnLeadPage } from './pages/NewOwnLeadPage';
 import { LeadDetailPage } from './pages/LeadDetailPage';
 import { MonitoringTeamPage } from './pages/MonitoringTeamPage';
 import { MyLeavesPage } from './pages/MyLeavesPage';
+import { ProfilePage } from './pages/ProfilePage';
+import { LeadsReportPage } from './pages/LeadsReportPage';
 import { MorningCheckInModal } from './components/MorningCheckInModal';
 import type { MyLeadsQuickFilter } from './utils/leadPriority';
 import {
   CheckInMode,
   DailyCheckInRecord,
-  formatWibClock,
+  DEFAULT_WORK_SCHEDULE,
+  formatClockWithZone,
   getDailyCheckIn,
-  getWibDateKey,
+  getDateKeyInTimeZone,
+  resolveWorkSchedule,
   saveDailyCheckIn,
 } from './utils/checkInStorage';
 
@@ -26,6 +31,7 @@ interface RouteState {
   selectedDownlineNik: string;
   selectedDownlineName: string;
   myLeadsQuickFilter?: MyLeadsQuickFilter;
+  selectedBranchHeadId?: string;
 }
 
 const ROUTE_STORAGE_KEY = 'mdirect_nav_state';
@@ -87,13 +93,42 @@ function parseRouteFromLocation(saved?: Partial<RouteState> | null): RouteState 
       selectedDownlineName: '',
     };
   }
+  if (path === '/profile') {
+    return {
+      page: 'profile',
+      selectedLeadId: null,
+      returnPage: 'dashboard',
+      selectedDownlineNik: '',
+      selectedDownlineName: '',
+    };
+  }
+  if (path === '/reports/leads') {
+    return {
+      page: 'report-leads',
+      selectedLeadId: null,
+      returnPage: 'report-leads',
+      selectedDownlineNik: '',
+      selectedDownlineName: '',
+    };
+  }
+  if (path === '/reports/team-leads') {
+    return {
+      page: 'report-team-leads',
+      selectedLeadId: null,
+      returnPage: 'report-team-leads',
+      selectedDownlineNik: '',
+      selectedDownlineName: '',
+    };
+  }
   if (path === '/monitoring-team') {
+    const headParam = new URLSearchParams(window.location.search).get('head') || '';
     return {
       page: 'monitoring-team',
       selectedLeadId: null,
       returnPage: 'monitoring-team',
       selectedDownlineNik: '',
       selectedDownlineName: '',
+      selectedBranchHeadId: headParam,
     };
   }
   const downlineMatch = path.match(/^\/monitoring-team\/([^/]+)$/);
@@ -191,13 +226,21 @@ function buildPathForRoute(state: RouteState): string {
     case 'leave-requests':
       return '/leave-requests';
     case 'monitoring-team':
-      return '/monitoring-team';
+      return state.selectedBranchHeadId
+        ? `/monitoring-team?head=${encodeURIComponent(state.selectedBranchHeadId)}`
+        : '/monitoring-team';
     case 'downline-leads':
       return state.selectedDownlineNik
         ? `/monitoring-team/${encodeURIComponent(state.selectedDownlineNik)}`
         : '/monitoring-team';
     case 'lead-detail':
       return state.selectedLeadId ? `/leads/${encodeURIComponent(state.selectedLeadId)}` : '/my-leads';
+    case 'profile':
+      return '/profile';
+    case 'report-leads':
+      return '/reports/leads';
+    case 'report-team-leads':
+      return '/reports/team-leads';
     case 'dashboard':
     default:
       return '/dashboard';
@@ -229,7 +272,10 @@ function isSupervisorRole(u: User): boolean {
 function guardRouteForUser(state: RouteState, u: User): RouteState {
   if (
     !isSupervisorRole(u) &&
-    (state.page === 'monitoring-team' || state.page === 'downline-leads' || state.page === 'leave-requests')
+    (state.page === 'monitoring-team' ||
+      state.page === 'downline-leads' ||
+      state.page === 'leave-requests' ||
+      state.page === 'report-team-leads')
   ) {
     return {
       page: 'dashboard',
@@ -258,23 +304,35 @@ export default function App() {
   const [returnPage, setReturnPage] = useState<NavKey>(initialRoute.returnPage);
   const [selectedDownlineNik, setSelectedDownlineNik] = useState<string>(initialRoute.selectedDownlineNik);
   const [selectedDownlineName, setSelectedDownlineName] = useState<string>(initialRoute.selectedDownlineName);
+  const [selectedDownlineCode, setSelectedDownlineCode] = useState<string>('');
+  const [downlineOrigin, setDownlineOrigin] = useState<'dashboard' | 'monitoring-team'>(
+    initialRoute.returnPage === 'dashboard' ? 'dashboard' : 'monitoring-team'
+  );
   const [myLeadsQuickFilter, setMyLeadsQuickFilter] = useState<MyLeadsQuickFilter>(
     initialRoute.myLeadsQuickFilter || 'all'
   );
+  const [selectedBranchHeadId, setSelectedBranchHeadId] = useState<string>(
+    initialRoute.selectedBranchHeadId || ''
+  );
   const [myLeadCount, setMyLeadCount] = useState<number>(0);
+  const [myLeadsHeaderSummary, setMyLeadsHeaderSummary] = useState<string>('');
   const [checkInRecord, setCheckInRecord] = useState<DailyCheckInRecord | null>(null);
-  const [cutoffTime, setCutoffTime] = useState<string>('17:00');
+  const [workSchedule, setWorkSchedule] = useState<WorkSchedule>(DEFAULT_WORK_SCHEDULE);
   const [checkInBypassedForLeave, setCheckInBypassedForLeave] = useState<boolean>(false);
 
   const clearSession = useCallback(() => {
     setToken(null);
     setUser(null);
     setMyLeadCount(0);
+    setMyLeadsHeaderSummary('');
     setSelectedLeadMeta(null);
     setSelectedDownlineName('');
+    setSelectedDownlineCode('');
     setSelectedDownlineNik('');
+    setDownlineOrigin('monitoring-team');
     setSelectedLeadId(null);
     setMyLeadsQuickFilter('all');
+    setSelectedBranchHeadId('');
     setCheckInRecord(null);
     setCheckInBypassedForLeave(false);
     setPage('dashboard');
@@ -296,13 +354,18 @@ export default function App() {
     const normalized: RouteState = {
       ...next,
       myLeadsQuickFilter: next.myLeadsQuickFilter || 'all',
+      selectedBranchHeadId: next.selectedBranchHeadId || '',
     };
     setPage(normalized.page);
     setSelectedLeadId(normalized.selectedLeadId);
     setReturnPage(normalized.returnPage);
     setSelectedDownlineNik(normalized.selectedDownlineNik);
     setSelectedDownlineName(normalized.selectedDownlineName);
+    if (normalized.page !== 'downline-leads' && normalized.page !== 'lead-detail') {
+      setSelectedDownlineCode('');
+    }
     setMyLeadsQuickFilter(normalized.myLeadsQuickFilter || 'all');
+    setSelectedBranchHeadId(normalized.selectedBranchHeadId || '');
     if (normalized.page !== 'lead-detail') {
       setSelectedLeadMeta(null);
     }
@@ -323,10 +386,14 @@ export default function App() {
       .catch(reportApiError);
   }, []);
 
-  const syncAttendanceFromDb = useCallback(async (u: User, activeCutoff: string) => {
+  const handleMyLeadsSummaryChange = useCallback((total: number, totalAmount: number) => {
+    setMyLeadsHeaderSummary(`${total} leads · ${formatIDR(totalAmount)}`);
+  }, []);
+
+  const syncAttendanceFromDb = useCallback(async (u: User, activeSchedule: WorkSchedule) => {
     try {
       const att = await api.todayAttendance();
-      const todayKey = att.businessDate || getWibDateKey();
+      const todayKey = att.businessDate || getDateKeyInTimeZone(new Date(), activeSchedule.timezone);
       const cached = getDailyCheckIn(u.userId, todayKey);
       if (att.checkedIn && att.workModeCode) {
         const dt = att.checkedInAt ? new Date(att.checkedInAt) : new Date();
@@ -334,7 +401,7 @@ export default function App() {
         const rec = saveDailyCheckIn(u.userId, {
           dateKey: todayKey,
           mode,
-          checkedInAtWib: `${formatWibClock(dt)} WIB`,
+          checkedInAtWib: formatClockWithZone(dt, activeSchedule),
           locationName:
             cached?.locationName ||
             (mode === 'CUTI'
@@ -342,7 +409,10 @@ export default function App() {
               : mode === 'WFH'
               ? 'Lokasi Kerja Jarak Jauh (Terverifikasi)'
               : `${u.unitName || 'Kantor Cabang Bank Muamalat'} (Terverifikasi)`),
-          cutoffTime: activeCutoff,
+          cutoffTime: activeSchedule.cutoffTime,
+          startTime: activeSchedule.startTime,
+          timezone: activeSchedule.timezone,
+          timezoneLabel: activeSchedule.timezoneLabel,
         });
         setCheckInRecord(rec);
         setUser((prev) => (prev ? { ...prev, attendanceToday: mode } : prev));
@@ -352,14 +422,17 @@ export default function App() {
     } catch (error) {
       reportApiError(error);
       if (u.attendanceToday) {
-        const todayKey = getWibDateKey();
+        const todayKey = getDateKeyInTimeZone(new Date(), activeSchedule.timezone);
         const dt = u.attendanceCheckedInAt ? new Date(u.attendanceCheckedInAt) : new Date();
         setCheckInRecord({
           dateKey: todayKey,
           mode: u.attendanceToday as CheckInMode,
-          checkedInAtWib: `${formatWibClock(dt)} WIB`,
+          checkedInAtWib: formatClockWithZone(dt, activeSchedule),
           locationName: `${u.unitName || 'Kantor Cabang Bank Muamalat'} (Terverifikasi)`,
-          cutoffTime: activeCutoff,
+          cutoffTime: activeSchedule.cutoffTime,
+          startTime: activeSchedule.startTime,
+          timezone: activeSchedule.timezone,
+          timezoneLabel: activeSchedule.timezoneLabel,
         });
       } else {
         setCheckInRecord(null);
@@ -380,17 +453,15 @@ export default function App() {
         const restored = guardRouteForUser(parseRouteFromLocation(readSavedRoute()), u);
         applyRoute(restored, 'replace');
         refreshMyLeadCount();
-        let activeCutoff = '17:00';
+        let activeSchedule = resolveWorkSchedule(u, null);
         try {
           const m = await api.master();
-          if (m.settings?.cutoff_time) {
-            activeCutoff = m.settings.cutoff_time;
-            setCutoffTime(activeCutoff);
-          }
+          activeSchedule = resolveWorkSchedule(u, m);
         } catch (error) {
           reportApiError(error);
         }
-        await syncAttendanceFromDb(u, activeCutoff);
+        setWorkSchedule(activeSchedule);
+        await syncAttendanceFromDb(u, activeSchedule);
       })
       .catch(reportApiError)
       .finally(() => setChecking(false));
@@ -435,17 +506,15 @@ export default function App() {
           );
           applyRoute(nextRoute, 'replace');
           refreshMyLeadCount();
-          let activeCutoff = '17:00';
+          let activeSchedule = resolveWorkSchedule(u, null);
           try {
             const m = await api.master();
-            if (m.settings?.cutoff_time) {
-              activeCutoff = m.settings.cutoff_time;
-              setCutoffTime(activeCutoff);
-            }
+            activeSchedule = resolveWorkSchedule(u, m);
           } catch (error) {
             reportApiError(error);
           }
-          await syncAttendanceFromDb(u, activeCutoff);
+          setWorkSchedule(activeSchedule);
+          await syncAttendanceFromDb(u, activeSchedule);
         }}
       />
     );
@@ -456,16 +525,14 @@ export default function App() {
   const headerMeta: Record<NavKey, { title: string; subtitle: string }> = {
     dashboard: {
       title: 'Dashboard',
-      subtitle: isSpv
-        ? 'Ringkasan kehadiran tim, grafik aktivitas cabang, dan monitoring downline'
-        : 'Ringkasan kinerja harian, grafik aktivitas, dan prioritas nasabah multi-produk',
+      subtitle: '',
     },
     'my-leads': {
       title: 'My Leads',
       subtitle: 'Kelola antrean follow up, prioritas nasabah, campaign leads HO, dan own leads Anda',
     },
     'new-lead': {
-      title: 'Input New Own Lead',
+      title: 'Tambah Lead',
       subtitle: 'Catat prospek baru dari aktivitas NTB, Walk-In Customer, atau hasil event',
     },
     'my-leaves': {
@@ -487,10 +554,69 @@ export default function App() {
       subtitle: 'Hierarki posisi tim, status kehadiran harian, dan progres tindak lanjut leads',
     },
     'downline-leads': {
-      title: selectedDownlineName ? `Monitoring Leads — ${selectedDownlineName}` : 'Monitoring Leads Downline',
-      subtitle: 'Mode Monitoring Supervisor (Read-Only Data + Coaching Comment)',
+      title: selectedDownlineName ? `Leads · ${selectedDownlineName}` : 'Leads Downline',
+      subtitle: 'Pantau progres, coaching, dan oper lead RM.',
+    },
+    profile: {
+      title: 'Profile & Upline',
+      subtitle: 'Identitas pegawai, unit kerja, kehadiran hari ini, dan jalur pelaporan atasan',
+    },
+    'report-leads': {
+      title: 'Leads Report',
+      subtitle: 'Tinjau daftar leads Anda dan unduh laporan Excel (.xlsx)',
+    },
+    'report-team-leads': {
+      title: 'Team Leads Report',
+      subtitle: 'Tinjau daftar leads tim dalam cakupan Anda dan unduh laporan Excel (.xlsx)',
     },
   };
+
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } catch (error) {
+      reportApiError(error);
+    } finally {
+      clearSession();
+    }
+  };
+
+  const handleBackFromDownline = () => {
+    const target: NavKey = downlineOrigin === 'dashboard' ? 'dashboard' : 'monitoring-team';
+    applyRoute({
+      page: target,
+      selectedLeadId: null,
+      returnPage: target,
+      selectedDownlineNik: '',
+      selectedDownlineName: '',
+      selectedBranchHeadId: target === 'monitoring-team' ? selectedBranchHeadId : '',
+    });
+  };
+
+  const handleBackFromNewLead = () => {
+    const target: NavKey = returnPage === 'dashboard' ? 'dashboard' : 'my-leads';
+    applyRoute({
+      page: target,
+      selectedLeadId: null,
+      returnPage: target,
+      selectedDownlineNik: '',
+      selectedDownlineName: '',
+      myLeadsQuickFilter,
+    });
+  };
+
+  const handleMobileBackFromNewLead = () => {
+    applyRoute({
+      page: 'my-leads',
+      selectedLeadId: null,
+      returnPage: 'my-leads',
+      selectedDownlineNik: '',
+      selectedDownlineName: '',
+      myLeadsQuickFilter,
+    });
+  };
+
+  const downlineMobileSubtitle = [selectedDownlineCode, myLeadsHeaderSummary].filter(Boolean).join(' · ');
 
   return (
     <Layout
@@ -498,7 +624,77 @@ export default function App() {
       activeNav={page}
       returnNav={returnPage}
       title={headerMeta[page].title}
-      subtitle={headerMeta[page].subtitle}
+      titleBadge={
+        page === 'downline-leads' ? (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#FAF8FD] border border-[#DDD6FE] text-[11px] font-semibold text-[#5B2C91] whitespace-nowrap">
+            Mode pantau
+          </span>
+        ) : undefined
+      }
+      subtitle={
+        page === 'my-leads'
+          ? myLeadsHeaderSummary || headerMeta['my-leads'].subtitle
+          : headerMeta[page].subtitle
+      }
+      mobileSubtitle={
+        page === 'my-leads'
+          ? myLeadsHeaderSummary || undefined
+          : page === 'downline-leads'
+          ? downlineMobileSubtitle || ''
+          : page === 'my-leaves' ||
+            page === 'leave-requests' ||
+            page === 'new-lead' ||
+            page === 'report-leads' ||
+            page === 'report-team-leads'
+          ? ''
+          : undefined
+      }
+      onMobileBack={
+        page === 'downline-leads'
+          ? handleBackFromDownline
+          : page === 'new-lead'
+          ? handleMobileBackFromNewLead
+          : undefined
+      }
+      headerAction={
+        page === 'my-leads' ? (
+          <button
+            type="button"
+            onClick={() =>
+              applyRoute({
+                page: 'new-lead',
+                selectedLeadId: null,
+                returnPage: 'my-leads',
+                selectedDownlineNik: '',
+                selectedDownlineName: '',
+                myLeadsQuickFilter,
+              })
+            }
+            className="h-[38px] px-4 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Lead baru</span>
+          </button>
+        ) : page === 'downline-leads' ? (
+          <button
+            type="button"
+            onClick={handleBackFromDownline}
+            className="h-[38px] px-3.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>Kembali</span>
+          </button>
+        ) : page === 'new-lead' ? (
+          <button
+            type="button"
+            onClick={handleBackFromNewLead}
+            className="h-[38px] px-3.5 rounded-lg bg-[#5B2C91] hover:bg-[#4A1E7A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>Kembali</span>
+          </button>
+        ) : undefined
+      }
       leadCount={myLeadCount}
       onNavigate={(k) => {
         applyRoute({
@@ -511,15 +707,7 @@ export default function App() {
         });
         refreshMyLeadCount();
       }}
-      onLogout={async () => {
-        try {
-          await api.logout();
-        } catch (error) {
-          reportApiError(error);
-        } finally {
-          clearSession();
-        }
-      }}
+      onLogout={handleLogout}
     >
       {page === 'dashboard' && (
         <DashboardPage
@@ -556,14 +744,17 @@ export default function App() {
               selectedDownlineNik: '',
               selectedDownlineName: '',
               myLeadsQuickFilter: opts?.quickFilter || 'all',
+              selectedBranchHeadId: opts?.branchHeadId || '',
             });
             refreshMyLeadCount();
           }}
           onSelectDownline={(memberKey, name) => {
+            setDownlineOrigin('dashboard');
+            setSelectedDownlineCode('');
             applyRoute({
               page: 'downline-leads',
               selectedLeadId: null,
-              returnPage: 'monitoring-team',
+              returnPage: 'dashboard',
               selectedDownlineNik: memberKey,
               selectedDownlineName: name || '',
             });
@@ -579,6 +770,7 @@ export default function App() {
           mode="my"
           user={user}
           initialQuickFilter={myLeadsQuickFilter}
+          onSummaryChange={handleMyLeadsSummaryChange}
           onQuickFilterChange={(qf) => {
             setMyLeadsQuickFilter(qf);
             const nextState: RouteState = {
@@ -685,21 +877,84 @@ export default function App() {
               selectedDownlineName: '',
             })
           }
-          onAttendanceRefresh={() => syncAttendanceFromDb(user, cutoffTime)}
+          onAttendanceRefresh={() => syncAttendanceFromDb(user, workSchedule)}
         />
       )}
 
       {page === 'monitoring-team' && (
         <MonitoringTeamPage
+          initialSelectedHeadUserId={selectedBranchHeadId || null}
+          onOpenTeamReport={() =>
+            applyRoute({
+              page: 'report-team-leads',
+              selectedLeadId: null,
+              returnPage: 'report-team-leads',
+              selectedDownlineNik: '',
+              selectedDownlineName: '',
+            })
+          }
+          onSelectedHeadChange={(headId) => {
+            const nextHead = headId || '';
+            setSelectedBranchHeadId(nextHead);
+            const nextState: RouteState = {
+              page: 'monitoring-team',
+              selectedLeadId: null,
+              returnPage: 'monitoring-team',
+              selectedDownlineNik: '',
+              selectedDownlineName: '',
+              selectedBranchHeadId: nextHead,
+            };
+            writeSavedRoute(nextState);
+            const targetPath = buildPathForRoute(nextState);
+            if (`${window.location.pathname}${window.location.search}` !== targetPath) {
+              window.history.replaceState(null, '', targetPath);
+            }
+          }}
           onSelectMember={(memberKey, name) => {
+            setDownlineOrigin('monitoring-team');
+            setSelectedDownlineCode('');
             applyRoute({
               page: 'downline-leads',
               selectedLeadId: null,
               returnPage: 'monitoring-team',
               selectedDownlineNik: memberKey,
               selectedDownlineName: name || '',
+              selectedBranchHeadId,
             });
           }}
+        />
+      )}
+
+      {page === 'report-leads' && <LeadsReportPage key="report-leads" scope="my" user={user} />}
+
+      {page === 'report-team-leads' && isSpv && (
+        <LeadsReportPage key="report-team-leads" scope="team" user={user} />
+      )}
+
+      {page === 'profile' && (
+        <ProfilePage
+          user={user}
+          workSchedule={workSchedule}
+          checkInRecord={checkInRecord}
+          onBackToDashboard={() =>
+            applyRoute({
+              page: 'dashboard',
+              selectedLeadId: null,
+              returnPage: 'dashboard',
+              selectedDownlineNik: '',
+              selectedDownlineName: '',
+            })
+          }
+          onNavigateLeaves={() =>
+            applyRoute({
+              page: 'my-leaves',
+              selectedLeadId: null,
+              returnPage: 'dashboard',
+              selectedDownlineNik: '',
+              selectedDownlineName: '',
+            })
+          }
+          onLogout={handleLogout}
         />
       )}
 
@@ -708,22 +963,16 @@ export default function App() {
           mode="downline"
           user={user}
           downlineNik={selectedDownlineNik}
+          onSummaryChange={handleMyLeadsSummaryChange}
           onNewLead={() => {}}
-          onBackToTeam={() =>
-            applyRoute({
-              page: 'monitoring-team',
-              selectedLeadId: null,
-              returnPage: 'monitoring-team',
-              selectedDownlineNik: '',
-              selectedDownlineName: '',
-            })
-          }
+          onBackToTeam={handleBackFromDownline}
           onStaffLoaded={(staff) => {
             setSelectedDownlineName(staff.name);
+            setSelectedDownlineCode(staff.salesAccount || '');
             writeSavedRoute({
               page: 'downline-leads',
               selectedLeadId: null,
-              returnPage: 'monitoring-team',
+              returnPage: downlineOrigin,
               selectedDownlineNik,
               selectedDownlineName: staff.name,
             });
@@ -744,7 +993,7 @@ export default function App() {
       {!checkInRecord && !checkInBypassedForLeave && page !== 'my-leaves' && page !== 'leave-requests' && (
         <MorningCheckInModal
           user={user}
-          cutoffTime={cutoffTime}
+          workSchedule={workSchedule}
           onCheckedIn={(rec) => {
             setCheckInRecord(rec);
             setUser((prev) => (prev ? { ...prev, attendanceToday: rec.mode } : prev));

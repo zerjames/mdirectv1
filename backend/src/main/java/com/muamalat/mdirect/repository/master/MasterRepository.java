@@ -20,8 +20,12 @@ public class MasterRepository {
   public List<Lookup> all(MasterTable t) {
     return dsl.select(t.id(), t.code(), t.nameField())
         .from(t.table())
-        .where(t.active().isTrue())
-        .orderBy(when(t.code().startsWith("DEMO-"), 1).otherwise(0), t.nameField(), t.id())
+        .where(
+            t.active()
+                .isTrue()
+                .and(not(upper(t.code()).like("DEMO-%")))
+                .and(not(upper(t.nameField()).like("DEMO %"))))
+        .orderBy(t.nameField(), t.id())
         .fetch(r -> new Lookup(r.get(t.id()), r.get(t.code()), r.get(t.nameField())));
   }
 
@@ -61,7 +65,13 @@ public class MasterRepository {
         .from(STATUSES)
         .join(STATUS_CLASSES)
         .on(STATUS_CLASSES.ID.eq(STATUSES.STATUS_CLASS_ID))
-        .where(STATUSES.IS_ACTIVE.isTrue().and(STATUS_CLASSES.IS_ACTIVE.isTrue()))
+        .where(
+            STATUSES
+                .IS_ACTIVE
+                .isTrue()
+                .and(STATUS_CLASSES.IS_ACTIVE.isTrue())
+                .and(not(upper(STATUSES.CODE).like("DEMO-%")))
+                .and(not(upper(STATUSES.NAME).like("DEMO %"))))
         .orderBy(STATUS_CLASSES.CODE, STATUSES.NAME)
         .fetch(
             r ->

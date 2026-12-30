@@ -46,7 +46,10 @@ public class UserService {
     var unread = users.unread(activeIds);
     var supervisors = organizations.supervisors(activeIds);
     var scoped = organizations.scopedUsers(activeIds);
-    var today = attendance.today(activeIds, LocalDate.now(clock));
+    var uplineChains = organizations.uplineChains(activeIds);
+    var todayDate = LocalDate.now(clock);
+    var today = attendance.today(activeIds, todayDate);
+    var approvedLeaveToday = attendance.approvedLeaveUsers(activeIds, todayDate);
     var result = new LinkedHashMap<UUID, UserProfile>();
     accounts.forEach(
         (id, account) -> {
@@ -54,16 +57,21 @@ public class UserService {
           var primary = list.stream().filter(Assignment::primary).findFirst().orElse(null);
           boolean hq = scoped.contains(id), monitor = hq || supervisors.contains(id);
           var att = today.get(id);
+          String attendanceCode =
+              approvedLeaveToday.contains(id)
+                  ? "CUTI"
+                  : (att == null ? null : att.workModeCode());
           result.put(
               id,
               new UserProfile(
                   account,
                   primary,
                   list,
+                  uplineChains.getOrDefault(id, List.of()),
                   roles.getOrDefault(id, List.of()),
                   hq ? "HQ" : monitor ? "SPV" : "RM",
                   monitor,
-                  att == null ? null : att.workModeCode(),
+                  attendanceCode,
                   att == null ? null : att.checkedInAt(),
                   targets.getOrDefault(id, List.of()),
                   unread.getOrDefault(id, 0)));

@@ -1,18 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { MapPin, RefreshCw, ArrowRight } from 'lucide-react';
-import { api, User } from '../api';
+import { api, User, WorkSchedule } from '../api';
 import {
   CheckInMode,
   DailyCheckInRecord,
-  formatWibClock,
-  formatWibEyebrowDate,
-  getWibDateKey,
+  formatClockInTimeZone,
+  formatClockWithZone,
+  formatEyebrowDateInTimeZone,
+  getDateKeyInTimeZone,
+  resolveWorkSchedule,
   sanitizeCheckInLocation,
   saveDailyCheckIn,
 } from '../utils/checkInStorage';
 
 interface MorningCheckInModalProps {
   user: User;
+  workSchedule?: WorkSchedule;
   cutoffTime?: string;
   onCheckedIn: (record: DailyCheckInRecord) => void;
   onProceedToLeave: () => void;
@@ -34,10 +37,18 @@ function formatGreetingName(rawName: string): string {
 
 export function MorningCheckInModal({
   user,
-  cutoffTime = '17:00',
+  workSchedule,
+  cutoffTime,
   onCheckedIn,
   onProceedToLeave,
 }: MorningCheckInModalProps) {
+  const schedule = useMemo(() => {
+    const resolved = resolveWorkSchedule(
+      user,
+      workSchedule ? { workSchedule } : cutoffTime ? { settings: { cutoff_time: cutoffTime } } : null
+    );
+    return resolved;
+  }, [user, workSchedule, cutoffTime]);
   const [selectedMode, setSelectedMode] = useState<CheckInMode>(() => {
     const cur = (user.attendanceToday || '').trim().toUpperCase();
     if (cur === 'WFH') return 'WFH';
@@ -121,8 +132,14 @@ export function MorningCheckInModal({
     }
   }, [selectedMode, locState, detectLocation]);
 
-  const eyebrowDate = useMemo(() => formatWibEyebrowDate(now), [now]);
-  const wibClock = useMemo(() => formatWibClock(now), [now]);
+  const eyebrowDate = useMemo(
+    () => formatEyebrowDateInTimeZone(now, schedule.timezone),
+    [now, schedule.timezone]
+  );
+  const localClock = useMemo(
+    () => formatClockInTimeZone(now, schedule.timezone),
+    [now, schedule.timezone]
+  );
   const displayName = useMemo(() => formatGreetingName(user.name), [user.name]);
   const resolvedLocation =
     locState === 'loading'
@@ -151,11 +168,14 @@ export function MorningCheckInModal({
       const savedApi = await api.checkIn(selectedMode);
       const checkedDate = savedApi.checkedInAt ? new Date(savedApi.checkedInAt) : new Date();
       const record: DailyCheckInRecord = {
-        dateKey: savedApi.businessDate || getWibDateKey(checkedDate),
+        dateKey: savedApi.businessDate || getDateKeyInTimeZone(checkedDate, schedule.timezone),
         mode: (savedApi.workModeCode as CheckInMode) || selectedMode,
-        checkedInAtWib: `${formatWibClock(checkedDate)} WIB`,
+        checkedInAtWib: formatClockWithZone(checkedDate, schedule),
         locationName: sanitizeCheckInLocation(locationName || fallbackLabel, fallbackLabel),
-        cutoffTime,
+        cutoffTime: schedule.cutoffTime,
+        startTime: schedule.startTime,
+        timezone: schedule.timezone,
+        timezoneLabel: schedule.timezoneLabel,
       };
       const cached = saveDailyCheckIn(user.userId, record);
       onCheckedIn(cached);
@@ -228,9 +248,11 @@ export function MorningCheckInModal({
 
             <div className="text-right shrink-0 pt-0.5">
               <div className="text-[24px] font-bold tabular-nums text-[#111827] leading-none tracking-tight">
-                {wibClock}
+                {localClock}
               </div>
-              <div className="text-[11px] font-semibold text-[#6B7280] mt-1 tracking-wide">WIB</div>
+              <div className="text-[11px] font-semibold text-[#6B7280] mt-1 tracking-wide">
+                {schedule.timezoneLabel}
+              </div>
             </div>
           </div>
 
@@ -295,7 +317,7 @@ export function MorningCheckInModal({
                     {resolvedLocation}
                   </div>
                   <div className="text-[11.5px] text-[#6B7280] mt-0.5 tabular-nums">
-                    Tercatat ke database kehadiran · Cut-off harian {cutoffTime} WIB
+                    Jam kerja {schedule.startTime}–{schedule.cutoffTime} {schedule.timezoneLabel} · Cut-off harian {schedule.cutoffTime} {schedule.timezoneLabel}
                   </div>
                 </div>
               </div>

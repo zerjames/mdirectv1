@@ -2,6 +2,7 @@ package com.muamalat.mdirect.repository.organization;
 
 import static com.muamalat.mdirect.repository.JdbcRows.*;
 
+import com.muamalat.mdirect.dto.response.common.WorkScheduleResponse;
 import com.muamalat.mdirect.model.organization.*;
 import java.util.*;
 import org.springframework.jdbc.core.namedparam.*;
@@ -21,6 +22,7 @@ public class OrganizationRepository {
         """
 SELECT ua.user_id,ua.id,ua.position_id,ua.is_primary,p.organization_unit_id,p.reports_to_position_id,
        p.code AS position_code,p.name AS position_name,ou.code AS unit_code,ou.name AS unit_name,ou.region,
+       ou.work_start_time,ou.cutoff_time,ou.timezone,
        sup_u.id AS supervisor_user_id,sup_u.sales_account AS supervisor_sales_account,
        sup_u.full_name AS supervisor_name,sup_p.name AS supervisor_position_name
 FROM user_assignments ua JOIN positions p ON p.id=ua.position_id
@@ -46,6 +48,9 @@ ORDER BY ua.is_primary DESC,ua.valid_from DESC,ua.id
                     r.getString("unit_code"),
                     r.getString("unit_name"),
                     r.getString("region"),
+                    r.getString("work_start_time"),
+                    r.getString("cutoff_time"),
+                    r.getString("timezone"),
                     uuid(r, "supervisor_user_id"),
                     r.getString("supervisor_sales_account"),
                     r.getString("supervisor_name"),
@@ -150,5 +155,120 @@ WHERE a.user_id IN (:users) AND p.is_active AND a.valid_from<=CURRENT_TIMESTAMP 
                 + " u.id=s.organization_unit_id WHERE s.user_id IN (:users) AND u.is_active",
             Map.of("users", users),
             (r, n) -> uuid(r, "user_id")));
+  }
+
+  public Map<UUID, List<UplineNode>> uplineChains(Collection<UUID> users) {
+    if (users.isEmpty()) return Map.of();
+    var result = new HashMap<UUID, List<UplineNode>>();
+    jdbc.query(
+        """
+WITH RECURSIVE start_pos AS (
+    SELECT DISTINCT ON (ua.user_id)
+           ua.user_id AS root_user_id,
+           p.reports_to_position_id AS next_position_id,
+           ARRAY[p.id] AS visited
+    FROM user_assignments ua
+    JOIN positions p ON p.id=ua.position_id AND p.is_active
+    WHERE ua.user_id IN (:users)
+      AND ua.valid_from<=CURRENT_TIMESTAMP
+      AND (ua.valid_until IS NULL OR ua.valid_until>CURRENT_TIMESTAMP)
+    ORDER BY ua.user_id, ua.is_primary DESC, ua.valid_from DESC, ua.id
+),
+chain AS (
+    SELECT sp.root_user_id,
+           1 AS level,
+           p.id AS position_id,
+           p.name AS position_name,
+           p.reports_to_position_id AS next_position_id,
+           ou.name AS unit_name,
+           ou.region,
+           sp.visited || p.id AS visited
+    FROM start_pos sp
+    JOIN positions p ON p.id=sp.next_position_id AND p.is_active
+    JOIN organization_units ou ON ou.id=p.organization_unit_id AND ou.is_active
+    UNION ALL
+    SELECT c.root_user_id,
+           c.level + 1,
+           p.id,
+           p.name,
+           p.reports_to_position_id,
+           ou.name,
+           ou.region,
+           c.visited || p.id
+    FROM chain c
+    JOIN positions p ON p.id=c.next_position_id AND p.is_active
+    JOIN organization_units ou ON ou.id=p.organization_unit_id AND ou.is_active
+    WHERE c.level < 10 AND NOT (p.id = ANY(c.visited))
+)
+SELECT c.root_user_id,
+       c.level,
+       occ.user_id,
+       occ.sales_account,
+       occ.full_name,
+       c.position_name,
+       c.unit_name,
+       c.region
+FROM chain c
+LEFT JOIN LATERAL (
+    SELECT u.id AS user_id, u.sales_account, u.full_name
+    FROM user_assignments ua
+    JOIN users u ON u.id=ua.user_id AND u.is_active
+    WHERE ua.position_id=c.position_id
+      AND ua.valid_from<=CURRENT_TIMESTAMP
+      AND (ua.valid_until IS NULL OR ua.valid_until>CURRENT_TIMESTAMP)
+    ORDER BY ua.is_primary DESC, ua.valid_from DESC, ua.id
+    LIMIT 1
+) occ ON TRUE
+ORDER BY c.root_user_id, c.level DESC
+""",
+        Map.of("users", users),
+        (r, n) -> {
+          UUID rootUserId = uuid(r, "root_user_id");
+          result
+              .computeIfAbsent(rootUserId, k -> new ArrayList<>())
+              .add(
+                  new UplineNode(
+                      r.getInt("level"),
+                      uuid(r, "user_id"),
+                      r.getString("sales_account"),
+                      r.getString("full_name"),
+                      r.getString("position_name"),
+                      r.getString("unit_name"),
+                      r.getString("region")));
+          return null;
+        });
+    return result;
+  }
+
+  public WorkScheduleResponse defaultWorkSchedule() {
+    var rows =
+        jdbc.query(
+            """
+SELECT work_start_time, cutoff_time, timezone
+FROM organization_units
+WHERE is_active
+ORDER BY CASE WHEN parent_unit_id IS NULL THEN 0 ELSE 1 END, code
+LIMIT 1
+""",
+            Map.of(),
+            (r, n) ->
+                WorkScheduleResponse.of(
+                    r.getString("work_start_time"),
+                    r.getString("cutoff_time"),
+                    r.getString("timezone")));
+    return rows.isEmpty() ? WorkScheduleResponse.of("08:00", "17:00", "Asia/Jakarta") : rows.getFirst();
+  }
+
+  public WorkScheduleResponse userWorkSchedule(UUID userId) {
+    if (userId == null) return defaultWorkSchedule();
+    var list = assignments(Set.of(userId));
+    var primary =
+        list.stream()
+            .map(UserAssignment::assignment)
+            .filter(Assignment::primary)
+            .findFirst()
+            .orElse(list.isEmpty() ? null : list.getFirst().assignment());
+    if (primary == null) return defaultWorkSchedule();
+    return WorkScheduleResponse.of(primary.workStartTime(), primary.cutoffTime(), primary.timezone());
   }
 }
