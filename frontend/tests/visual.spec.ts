@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import stack from './stack.cjs';
 import { leadId, prepare, sales1, signIn } from './helpers';
 
-test('desktop and mobile preserve the approved frontend design', async ({ browser }, testInfo) => {
+test('desktop and mobile preserve the imported mdirectv3 design', async ({ browser }, testInfo) => {
   test.setTimeout(360_000);
   stack.reset();
   const cases = [
@@ -13,6 +13,7 @@ test('desktop and mobile preserve the approved frontend design', async ({ browse
     ['e2e.head', '/dashboard'], ['e2e.head', '/monitoring-team'],
     ['e2e.head', `/monitoring-team/${sales1}`], ['e2e.head', `/leads/${leadId}`], ['e2e.head', '/leave-requests'],
     ['e2e.hq', '/dashboard'], ['e2e.hq', '/monitoring-team'], ['e2e.hq', '/leave-requests'],
+    ['e2e.sales1', '/reports/leads'], ['e2e.head', '/reports/team-leads'], ['e2e.sales1', '/profile'],
   ];
   const failures: string[] = [];
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
@@ -52,5 +53,5 @@ test('desktop and mobile preserve the approved frontend design', async ({ browse
       }
     }
   }
-  expect(failures, 'Unexpected visual differences against the pre-integration frontend').toEqual([]);
+  expect(failures, 'Unexpected visual differences against mdirectv3 commit 1ec5662').toEqual([]);
 });

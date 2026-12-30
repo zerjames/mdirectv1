@@ -150,7 +150,7 @@ npm run test:design
 npm run test:e2e
 ```
 
-`test:design` memeriksa struktur JSX, atribut class/style, dan CSS terhadap baseline desain. `test:e2e` memakai Playwright; pada Windows menggunakan Edge terpasang, pada Linux jalankan `npx playwright install --with-deps chromium` terlebih dahulu. Docker harus aktif dan image MinIO tersedia. Jalankan test dari clone dengan histori Git lengkap agar image frontend sebelum integrasi dapat dibangun untuk perbandingan visual.
+`test:design` memeriksa struktur JSX, atribut class/style, dan CSS terhadap baseline desain v3. `test:e2e` memakai Playwright; pada Windows menggunakan Edge terpasang, pada Linux jalankan `npx playwright install --with-deps chromium` terlebih dahulu. Docker harus aktif dan image MinIO tersedia. Jalankan test dari clone dengan histori Git lengkap yang mencakup commit mdirectv3 `1ec5662`; perbandingan visual memakai frontend dari commit tersebut, termasuk halaman laporan dan profil.
 
 UI test membuat project Compose `mdirect-e2e`, database `mdirect_e2e`, bucket, container, dan volume tersendiri. Port default test: frontend 33100, frontend baseline 33101, backend 38100, PostgreSQL 35434, MinIO 39100/39101; pastikan port tersebut kosong. Kredensial test disimpan pada file sementara di luar repo. Fixture SQL menolak berjalan pada database selain `mdirect_e2e`. Stack test dibersihkan setelah selesai; database dan volume aplikasi existing tidak dipakai. Tidak ada akun demo baru pada seed aplikasi.
 

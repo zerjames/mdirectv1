@@ -8,6 +8,8 @@ const root = path.resolve(__dirname, '../..');
 const stateFile = path.join(os.tmpdir(), 'mdirect-e2e-state.json');
 const password = 'e2e-only-user-password';
 const baseURL = `http://127.0.0.1:${process.env.E2E_FRONTEND_PORT || 33100}`;
+const baselineRef = '1ec5662715d009bdabc1e74225076886846d822e';
+const baselineImage = 'mdirect-e2e-frontend-baseline:mdirectv3-1ec5662';
 function state() {
   const value = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   if (value.project !== 'mdirect-e2e') throw new Error('Unexpected test project');
@@ -64,13 +66,13 @@ async function start() {
     console.log('Preparing isolated mdirect-e2e stack (no application volumes).');
     if (process.env.E2E_SKIP_BUILD !== '1') compose(['build', 'backend', 'frontend']);
     console.log('Test images ready. Starting isolated PostgreSQL and MinIO.');
-    const baseline = require('node:child_process').spawnSync('docker', ['image', 'inspect', 'mdirect-e2e-frontend-baseline'], { stdio: 'pipe' });
+    const baseline = require('node:child_process').spawnSync('docker', ['image', 'inspect', baselineImage], { stdio: 'pipe' });
     if (baseline.status !== 0) {
       const context = path.join(temp, 'baseline'); fs.mkdirSync(context);
       const archive = path.join(temp, 'baseline.tar');
-      execFileSync('git', ['archive', '--format=tar', '--output', archive, '01a46d9:frontend'], { cwd: root });
+      execFileSync('git', ['archive', '--format=tar', '--output', archive, `${baselineRef}:frontend`], { cwd: root });
       execFileSync('tar', ['-xf', archive, '-C', context]);
-      execFileSync('docker', ['build', '-t', 'mdirect-e2e-frontend-baseline', context], { stdio: 'pipe', timeout: 600_000 });
+      execFileSync('docker', ['build', '-t', baselineImage, context], { stdio: 'pipe', timeout: 600_000 });
     }
     compose(['--profile', 'local-db', 'up', '-d', '--wait', 'db', 'minio']);
     compose(['run', '--rm', 'flyway', 'migrate']);
@@ -79,7 +81,7 @@ async function start() {
     console.log('Test schema, master seed, and synthetic users ready.');
     compose(['--profile', 'app', 'up', '-d', '--no-build', 'backend', 'frontend']);
     execFileSync('docker', ['run', '-d', '--name', 'mdirect-e2e-baseline-frontend', '--label', 'mdirect.e2e=true',
-      '--network', 'mdirect-e2e_default', '-p', '127.0.0.1:33101:80', 'mdirect-e2e-frontend-baseline'], { stdio: 'pipe' });
+      '--network', 'mdirect-e2e_default', '-p', '127.0.0.1:33101:80', baselineImage], { stdio: 'pipe' });
     for (let i = 0; i < 60; i++) {
       try {
         const response = await fetch(`${baseURL}/api/v1/health`);

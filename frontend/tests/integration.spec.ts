@@ -40,14 +40,14 @@ test('a token removed by another tab also clears the stale logged-in screen', as
 test('create lead sends master IDs and refreshes the list', async ({ page }) => {
   const { token } = await signIn(page, 'e2e.sales1', '/my-leads/new');
   const master = await api(page, token, '/api/v1/master');
-  await page.getByPlaceholder('CIF (ETB) atau No Referensi Unik Nasabah').fill('E2E-NEW-001');
+  await page.getByLabel('Nomor referensi', { exact: false }).fill('E2E-NEW-001');
   await page.getByPlaceholder('Nama lengkap nasabah atau institusi').fill('Nasabah Baru Integrasi');
   const selects = page.locator('form select');
   await selects.nth(0).selectOption(master.segmentItems.find((x: any) => x.code === 'LEADS_HO').id);
   await selects.nth(1).selectOption(master.productItems.find((x: any) => x.code === 'TAB_HIJRAH').id);
-  await page.locator('input[type=number]').fill('2500000');
+  await page.getByLabel('Estimasi nominal', { exact: false }).fill('2500000');
   const saved = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/v1/leads'));
-  await page.getByRole('button', { name: 'Simpan Own Lead', exact: true }).click();
+  await page.getByRole('button', { name: 'Simpan lead', exact: true }).click();
   const response = await saved;
   expect(response.status()).toBe(200);
   const payload = response.request().postDataJSON();
@@ -57,6 +57,7 @@ test('create lead sends master IDs and refreshes the list', async ({ page }) => 
 });
 
 test('follow-up uploads to a private bucket, records pipeline, comments, and refreshes expired media', async ({ page }) => {
+  stack.sql(`UPDATE leads SET due_date=CURRENT_DATE+7 WHERE id='${leadId}';`);
   const { token } = await signIn(page, 'e2e.sales1', `/leads/${leadId}`);
   await followUp(page, token);
   const detail = await api(page, token, `/api/v1/leads/${leadId}`);
@@ -94,6 +95,21 @@ test('follow-up uploads to a private bucket, records pipeline, comments, and ref
   await expect.poll(() => page.locator('img').evaluateAll(images => images.some(img => img.src.includes('X-Amz-Signature=') && img.complete && img.naturalWidth > 0))).toBe(true);
 });
 
+test('overdue leads reject follow-up without recording an activity', async ({ page }) => {
+  const { token } = await signIn(page, 'e2e.sales1', `/leads/${leadId}`);
+  const master = await api(page, token, '/api/v1/master');
+  const response = await page.request.post(`/api/v1/leads/${leadId}/follow-up`, {
+    headers: { Authorization: `Bearer ${token}` },
+    multipart: {
+      activityType: master.activities.find((x: any) => x.code === 'CALL').id,
+      activityResult: master.activityResults.find((x: any) => x.code === 'HUBUNGI_LAGI_NANTI').id,
+      remarks: 'Overdue follow-up must be rejected',
+    },
+  });
+  expect(response.status()).toBe(409);
+  expect((await api(page, token, `/api/v1/leads/${leadId}`)).activities).toHaveLength(0);
+});
+
 test('supervisor reassigns within scope and HQ dashboard avoids per-member lead requests', async ({ page }) => {
   let downlineRequests = 0;
   page.on('request', request => { if (/\/team\/[^/]+\/leads/.test(request.url())) downlineRequests++; });
@@ -102,7 +118,8 @@ test('supervisor reassigns within scope and HQ dashboard avoids per-member lead 
   expect(downlineRequests).toBe(0);
   expect((await api(page, token, '/api/v1/leads?scope=team')).length).toBe(1);
   await signIn(page, 'e2e.head', `/leads/${leadId}`);
-  const form = page.locator('form').filter({ hasText: 'PINDAHKAN LEAD KE RM LAIN' });
+  await page.getByRole('button', { name: 'Pindahkan Lead', exact: true }).click();
+  const form = page.locator('form').filter({ hasText: 'Pindahkan Lead ke RM Lain' });
   await form.locator('select').selectOption(sales2);
   await form.locator('textarea').fill('E2E pemindahan');
   const saved = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/reassign'));
@@ -142,8 +159,11 @@ test('leave approval follows canApprove, HQ monitors, and direct supervisor appr
 
 test('report button downloads a real XLSX', async ({ page }) => {
   await signIn(page, 'e2e.head');
-  const downloaded = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Team Leads Report', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/reports\/team-leads$/);
+  await page.getByLabel('Rentang tanggal', { exact: true }).selectOption('all');
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download Excel (.xlsx)', exact: true }).click();
   const file = await downloaded;
   expect(file.suggestedFilename()).toMatch(/\.xlsx$/);
   const buffer = await readFile((await file.path())!);
@@ -159,6 +179,7 @@ test('missing Own Lead master is explained before a write, and oversized photos 
   const { token } = await signIn(page, 'e2e.sales1', '/my-leads/new');
   await expect(page.getByText('Master Own Lead belum tersedia. Jalankan seed master sebelum membuat lead.', { exact: true })).toBeVisible();
   await page.unroute('**/api/v1/master');
+  stack.sql(`UPDATE leads SET due_date=CURRENT_DATE+7 WHERE id='${leadId}';`);
   await page.goto(`/leads/${leadId}`);
   const master = await api(page, token, '/api/v1/master');
   await page.locator('form').filter({ hasText: 'LATEST FOLLOW UP DATA' }).locator('select').nth(0)
@@ -173,7 +194,8 @@ test('API failure is shown without disguising it as an empty list, and conflict 
   await page.route('**/api/v1/leads/*/reassign', route => {
     posts++; return route.fulfill({ status: 409, json: { message: 'Data telah berubah, muat ulang.' } });
   });
-  const form = page.locator('form').filter({ hasText: 'PINDAHKAN LEAD KE RM LAIN' });
+  await page.getByRole('button', { name: 'Pindahkan Lead', exact: true }).click();
+  const form = page.locator('form').filter({ hasText: 'Pindahkan Lead ke RM Lain' });
   await form.locator('select').selectOption(sales2);
   await form.getByRole('button', { name: 'Pindahkan Lead', exact: true }).click();
   await expect(form.getByText('Data telah berubah, muat ulang.', { exact: true })).toBeVisible();
