@@ -1,5 +1,12 @@
 BEGIN;
 
+-- Grant ADMIN explicitly through user_roles; never elevate an existing account automatically.
+INSERT INTO roles (code, name) VALUES ('ADMIN', 'Administrator') ON CONFLICT (code) DO NOTHING;
+INSERT INTO lead_event_types (code, name) VALUES
+    ('LEAD_UPDATED', 'Perubahan administratif lead'),
+    ('ACTIVITY_CORRECTED', 'Koreksi aktivitas')
+ON CONFLICT (code) DO NOTHING;
+
 -- Initial master data only. Existing values and activation choices are preserved.
 INSERT INTO status_classes (code, name) VALUES
     ('OPEN', 'Open'),
