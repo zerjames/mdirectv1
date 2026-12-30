@@ -109,6 +109,21 @@ public class OrganizationUnits extends TableImpl<Record> {
      */
     public final TableField<Record, OffsetDateTime> UPDATED_AT = createField(DSL.name("updated_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6).nullable(false).defaultValue(DSL.field(DSL.raw("CURRENT_TIMESTAMP"), SQLDataType.TIMESTAMPWITHTIMEZONE)), this, "");
 
+    /**
+     * The column <code>public.organization_units.work_start_time</code>.
+     */
+    public final TableField<Record, String> WORK_START_TIME = createField(DSL.name("work_start_time"), SQLDataType.VARCHAR(5).nullable(false).defaultValue(DSL.field(DSL.raw("'08:00'::character varying"), SQLDataType.VARCHAR)), this, "");
+
+    /**
+     * The column <code>public.organization_units.cutoff_time</code>.
+     */
+    public final TableField<Record, String> CUTOFF_TIME = createField(DSL.name("cutoff_time"), SQLDataType.VARCHAR(5).nullable(false).defaultValue(DSL.field(DSL.raw("'17:00'::character varying"), SQLDataType.VARCHAR)), this, "");
+
+    /**
+     * The column <code>public.organization_units.timezone</code>.
+     */
+    public final TableField<Record, String> TIMEZONE = createField(DSL.name("timezone"), SQLDataType.VARCHAR(64).nullable(false).defaultValue(DSL.field(DSL.raw("'Asia/Jakarta'::character varying"), SQLDataType.VARCHAR)), this, "");
+
     private OrganizationUnits(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -266,7 +281,10 @@ public class OrganizationUnits extends TableImpl<Record> {
     @Override
     public List<Check<Record>> getChecks() {
         return Arrays.asList(
-            Internal.createCheck(this, DSL.name("organization_units_check"), "((parent_unit_id IS DISTINCT FROM id))", true)
+            Internal.createCheck(this, DSL.name("organization_units_check"), "((parent_unit_id IS DISTINCT FROM id))", true),
+            Internal.createCheck(this, DSL.name("organization_units_cutoff_time_check"), "(((cutoff_time)::text ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text))", true),
+            Internal.createCheck(this, DSL.name("organization_units_timezone_check"), "(((timezone)::text = ANY ((ARRAY['Asia/Jakarta'::character varying, 'Asia/Makassar'::character varying, 'Asia/Jayapura'::character varying])::text[])))", true),
+            Internal.createCheck(this, DSL.name("organization_units_work_start_time_check"), "(((work_start_time)::text ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text))", true)
         );
     }
 

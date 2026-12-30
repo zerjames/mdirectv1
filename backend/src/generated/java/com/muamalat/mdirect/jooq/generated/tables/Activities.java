@@ -189,7 +189,7 @@ public class Activities extends TableImpl<Record> {
 
     @Override
     public List<Index> getIndexes() {
-        return Arrays.asList(Indexes.ACTIVITIES_ACTOR_DATE);
+        return Arrays.asList(Indexes.ACTIVITIES_ACTOR_DATE, Indexes.IDX_ACTIVITIES_GEO_OCCURRED, Indexes.IDX_ACTIVITIES_OCCURRED_BY, Indexes.IDX_ACTIVITIES_TYPE_OCCURRED);
     }
 
     @Override

@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
+import org.jooq.Check;
 import org.jooq.Condition;
 import org.jooq.Field;
 import org.jooq.ForeignKey;
@@ -32,6 +33,7 @@ import org.jooq.TableField;
 import org.jooq.TableOptions;
 import org.jooq.UniqueKey;
 import org.jooq.impl.DSL;
+import org.jooq.impl.Internal;
 import org.jooq.impl.SQLDataType;
 import org.jooq.impl.TableImpl;
 
@@ -86,6 +88,16 @@ public class ActivityTypes extends TableImpl<Record> {
      * The column <code>public.activity_types.updated_at</code>.
      */
     public final TableField<Record, OffsetDateTime> UPDATED_AT = createField(DSL.name("updated_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6).nullable(false).defaultValue(DSL.field(DSL.raw("CURRENT_TIMESTAMP"), SQLDataType.TIMESTAMPWITHTIMEZONE)), this, "");
+
+    /**
+     * The column <code>public.activity_types.requires_geotag</code>.
+     */
+    public final TableField<Record, Boolean> REQUIRES_GEOTAG = createField(DSL.name("requires_geotag"), SQLDataType.BOOLEAN.nullable(false).defaultValue(DSL.field(DSL.raw("false"), SQLDataType.BOOLEAN)), this, "");
+
+    /**
+     * The column <code>public.activity_types.kpi_channel</code>.
+     */
+    public final TableField<Record, String> KPI_CHANNEL = createField(DSL.name("kpi_channel"), SQLDataType.VARCHAR(16).nullable(false).defaultValue(DSL.field(DSL.raw("'OTHER'::character varying"), SQLDataType.VARCHAR)), this, "");
 
     private ActivityTypes(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
@@ -175,6 +187,13 @@ public class ActivityTypes extends TableImpl<Record> {
             _activities = new ActivitiesPath(this, null, Keys.ACTIVITIES__FK_ACTIVITIES_ACTIVITY_TYPE_ID.getInverseKey());
 
         return _activities;
+    }
+
+    @Override
+    public List<Check<Record>> getChecks() {
+        return Arrays.asList(
+            Internal.createCheck(this, DSL.name("activity_types_kpi_channel_check"), "(((kpi_channel)::text = ANY ((ARRAY['CALL'::character varying, 'VISIT'::character varying, 'OTHER'::character varying])::text[])))", true)
+        );
     }
 
     @Override

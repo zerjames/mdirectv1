@@ -155,7 +155,7 @@ public class LeadActivities extends TableImpl<Record> {
 
     @Override
     public List<Index> getIndexes() {
-        return Arrays.asList(Indexes.LEAD_ACTIVITIES_ACTIVITY);
+        return Arrays.asList(Indexes.IDX_LEAD_ACTIVITIES_ACTIVITY_ID, Indexes.IDX_LEAD_ACTIVITIES_LEAD_STATUS, Indexes.LEAD_ACTIVITIES_ACTIVITY);
     }
 
     @Override

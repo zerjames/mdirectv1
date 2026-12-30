@@ -38,6 +38,12 @@ import com.muamalat.mdirect.jooq.generated.tables.UserMonitoringScopes;
 import com.muamalat.mdirect.jooq.generated.tables.UserRoles;
 import com.muamalat.mdirect.jooq.generated.tables.UserTargets;
 import com.muamalat.mdirect.jooq.generated.tables.Users;
+import com.muamalat.mdirect.jooq.generated.tables.VLeadPipeline;
+import com.muamalat.mdirect.jooq.generated.tables.VLeadsEnriched;
+import com.muamalat.mdirect.jooq.generated.tables.VLeadsReport;
+import com.muamalat.mdirect.jooq.generated.tables.VLeaveRequestsEnriched;
+import com.muamalat.mdirect.jooq.generated.tables.VUserProfiles;
+import com.muamalat.mdirect.jooq.generated.tables.VVisitPoints;
 import com.muamalat.mdirect.jooq.generated.tables.WorkModes;
 
 
@@ -216,6 +222,36 @@ public class Tables {
      * The table <code>public.users</code>.
      */
     public static final Users USERS = Users.USERS;
+
+    /**
+     * The table <code>public.v_lead_pipeline</code>.
+     */
+    public static final VLeadPipeline V_LEAD_PIPELINE = VLeadPipeline.V_LEAD_PIPELINE;
+
+    /**
+     * The table <code>public.v_leads_enriched</code>.
+     */
+    public static final VLeadsEnriched V_LEADS_ENRICHED = VLeadsEnriched.V_LEADS_ENRICHED;
+
+    /**
+     * The table <code>public.v_leads_report</code>.
+     */
+    public static final VLeadsReport V_LEADS_REPORT = VLeadsReport.V_LEADS_REPORT;
+
+    /**
+     * The table <code>public.v_leave_requests_enriched</code>.
+     */
+    public static final VLeaveRequestsEnriched V_LEAVE_REQUESTS_ENRICHED = VLeaveRequestsEnriched.V_LEAVE_REQUESTS_ENRICHED;
+
+    /**
+     * The table <code>public.v_user_profiles</code>.
+     */
+    public static final VUserProfiles V_USER_PROFILES = VUserProfiles.V_USER_PROFILES;
+
+    /**
+     * The table <code>public.v_visit_points</code>.
+     */
+    public static final VVisitPoints V_VISIT_POINTS = VVisitPoints.V_VISIT_POINTS;
 
     /**
      * The table <code>public.work_modes</code>.
