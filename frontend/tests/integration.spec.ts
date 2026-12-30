@@ -14,9 +14,9 @@ test('login uses entered password, demo buttons do not inject credentials, and l
   await inputs.nth(0).fill('e2e.sales1');
   await page.locator('input[type=password]').fill(stack.password);
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Keluar', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign Out', exact: true })).toBeVisible();
   const token = await page.evaluate(() => localStorage.getItem('mdirect_jwt'));
-  await page.getByRole('button', { name: 'Keluar', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign Out', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('mdirect_jwt'))).toBeNull();
   expect((await page.request.get('/api/v1/auth/me', { headers: { Authorization: `Bearer ${token}` } })).status()).toBe(401);
